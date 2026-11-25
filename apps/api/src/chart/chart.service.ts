@@ -71,6 +71,9 @@ export interface PlayLogEvent {
 }
 
 // 3D/8D/공간음향 등 원곡을 가공한 변형 오디오 영상 판별 패턴
+/** 서버 측 곡 매칭에서 기대 재생시간과 이만큼(초) 넘게 다르면 다른 버전으로 본다 */
+const FEED_MATCH_MAX_DURATION_DELTA_SEC = 15;
+
 const SPATIAL_AUDIO_PATTERN =
   /(\b(3|4|8|9|16|360)\s*d\b|spatial audio|binaural|dolby atmos|use (ear|head)phones|이어폰\s*(을\s*)?(착용|필수|권장|끼고)|입체\s*음향|공간\s*음향)/;
 
@@ -1962,6 +1965,69 @@ export class ChartService implements OnModuleInit {
     }
 
     return null;
+  }
+
+  /**
+   * 곡 하나를 원곡 영상과 매칭한다 (외부 큐레이션 피드 등 서버에서 받은 곡 목록용).
+   * 1) 저장된 매칭(관리자 수동 매칭 포함) → 2) 검색어로 검색 → 3) 대체 표기(altQuery)로 재검색.
+   * 검색 결과는 재생시간 점수가 반영된 순서를 따르되, 기대 재생시간과
+   * FEED_MATCH_MAX_DURATION_DELTA_SEC 넘게 차이 나는 영상(라이브·편집본 등)은 받지 않는다.
+   * 새로 찾은 매칭은 다른 곳과 같은 저장소(youtube_resolution_cache)에 남긴다.
+   */
+  async matchOriginalTrack(input: {
+    searchQuery: string;
+    durationSec?: number;
+    altQuery?: string;
+  }): Promise<{ youtube_video_id: string; durationSec: number } | null> {
+    const query = (input.searchQuery || '').trim();
+    if (!query) return null;
+    const target =
+      input.durationSec && input.durationSec > 0
+        ? Math.round(input.durationSec)
+        : 0;
+
+    const saved = await this.getSongMapping(query);
+    if (saved?.youtube_video_id) {
+      return {
+        youtube_video_id: saved.youtube_video_id,
+        durationSec: saved.durationSec || target,
+      };
+    }
+
+    const pick = (results: any[] | undefined) =>
+      (results || [])
+        .slice(0, 3)
+        .find(
+          (r) =>
+            r?.youtube_video_id &&
+            !(
+              target > 0 &&
+              r.durationSec > 0 &&
+              Math.abs(target - r.durationSec) >
+                FEED_MATCH_MAX_DURATION_DELTA_SEC
+            ),
+        );
+
+    let best = pick(await this.searchYoutubeKeyless(query, target));
+    const alt = (input.altQuery || '').trim();
+    if (!best && alt && alt.toLowerCase() !== query.toLowerCase()) {
+      best = pick(await this.searchYoutubeKeyless(alt, target));
+    }
+    if (!best) return null;
+
+    const durationSec = best.durationSec || target;
+    this.youtubeResolutionStore.set(query, {
+      youtube_video_id: best.youtube_video_id,
+      durationSec,
+    });
+    await this.saveDbResolutions([
+      {
+        search_query: query,
+        youtube_video_id: best.youtube_video_id,
+        duration_sec: durationSec,
+      },
+    ]);
+    return { youtube_video_id: best.youtube_video_id, durationSec };
   }
 
   /**

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Button, Input, Badge, Logo } from '../components/ui';
-import { Plus, Trash2, Edit, ArrowUp, ArrowDown, Eye, EyeOff, Loader2, ListMusic, Lock, Sparkles, Radio } from 'lucide-react';
+import { Plus, Trash2, Edit, ArrowUp, ArrowDown, Eye, EyeOff, Loader2, ListMusic, Lock, Sparkles, Radio, Clock, CheckCircle2 } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
 import { useAdmin } from '../context/AdminContext';
 import { useToast } from '../context/ToastContext';
@@ -163,6 +163,33 @@ export default function CurationsPage() {
     }
   };
 
+  /** 외부 큐레이션 피드로 받은 비활성 플레이리스트를 승인(게시)한다 */
+  const handleApprove = async (playlist) => {
+    if (!window.confirm(`'${playlist.title}' 플레이리스트를 게시하시겠습니까?`)) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/playlists/${playlist.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-key': adminKey,
+        },
+        body: JSON.stringify({ is_active: true }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success !== false) {
+        setPlaylists((prev) =>
+          prev.map((item) => (item.id === playlist.id ? { ...item, is_active: true } : item))
+        );
+        showSuccessToast(`'${playlist.title}' 플레이리스트를 게시했습니다.`, '승인 완료');
+      } else {
+        showErrorToast('게시하지 못했습니다.');
+      }
+    } catch (err) {
+      console.error('Failed to approve feed playlist:', err);
+      showErrorToast('게시 중 오류가 발생했습니다.');
+    }
+  };
+
   const handleDelete = async (id, title) => {
     if (!window.confirm(`'${title}' 플레이리스트를 삭제하시겠습니까?`)) return;
 
@@ -213,8 +240,12 @@ export default function CurationsPage() {
 
   const filteredPlaylists = playlists.filter((item) => {
     if (activeTab === 'all') return true;
+    if (activeTab === 'feed') return item.source === 'curation_feed';
     return item.category === activeTab;
   });
+
+  const feedPlaylists = playlists.filter((item) => item.source === 'curation_feed');
+  const feedPendingCount = feedPlaylists.filter((item) => !item.is_active).length;
 
   const getTabLabel = (tab) => {
     switch (tab) {
@@ -222,6 +253,7 @@ export default function CurationsPage() {
       case 'situation': return '상황별 큐레이션';
       case 'genre': return '장르별 큐레이션';
       case 'user_shared': return '공유 플레이리스트';
+      case 'feed': return '피드 큐레이션';
       default: return '전체 큐레이션';
     }
   };
@@ -269,6 +301,21 @@ export default function CurationsPage() {
                 <span className="admin-tab-badge">
                   {playlists.filter((p) => p.category === 'genre').length}
                 </span>
+              </button>
+              <button
+                className={`admin-tab-btn ${activeTab === 'feed' ? 'active' : ''}`}
+                onClick={() => handleTabChange('feed')}
+                title="외부 큐레이션 피드로 받은 플레이리스트"
+              >
+                <span>피드</span>
+                <span className="admin-tab-badge">
+                  {feedPlaylists.length}
+                </span>
+                {feedPendingCount > 0 && (
+                  <span className="feed-pending-count" title={`승인 대기 ${feedPendingCount}개`}>
+                    대기 {feedPendingCount}
+                  </span>
+                )}
               </button>
               <button
                 className={`admin-tab-btn share ${activeTab === 'user_shared' ? 'active tab-highlight' : ''}`}
@@ -425,6 +472,8 @@ export default function CurationsPage() {
                   {filteredPlaylists.map((item, index) => {
                     const tracksCount = Array.isArray(item.tracks) ? item.tracks.length : 0;
                     const isSystem = Boolean(item.is_system);
+                    const isFeed = item.source === 'curation_feed';
+                    const isPending = isFeed && !item.is_active;
 
                     return (
                       <tr key={item.id} className={isSystem ? 'system-curation-row' : ''}>
@@ -473,6 +522,15 @@ export default function CurationsPage() {
                             <div className="playlist-title-info">
                               <div className="playlist-title-header-row">
                                 <span className="playlist-title-text">{item.title}</span>
+                                {isFeed && (
+                                  <Badge
+                                    variant="primary"
+                                    className="badge-feed"
+                                    title="외부 큐레이션 피드로 받은 플레이리스트"
+                                  >
+                                    피드
+                                  </Badge>
+                                )}
                               </div>
                               <span className="playlist-subtitle-text">
                                 {item.subtitle || item.category_label || 'sofar'}
@@ -500,6 +558,11 @@ export default function CurationsPage() {
                               <Radio size={12} />
                               <span>실시간</span>
                             </div>
+                          ) : isPending ? (
+                            <div className="status-badge pending static" title="게시하면 메인 앱에 노출됩니다">
+                              <Clock size={12} />
+                              <span>승인 대기</span>
+                            </div>
                           ) : (
                             <button
                               type="button"
@@ -524,6 +587,17 @@ export default function CurationsPage() {
                             </Button>
                           ) : (
                             <div className="action-row">
+                              {isPending && (
+                                <Button
+                                  variant="primary"
+                                  size="md"
+                                  leadingIcon={<CheckCircle2 size={16} />}
+                                  onClick={() => handleApprove(item)}
+                                  title="승인하고 게시"
+                                >
+                                  게시
+                                </Button>
+                              )}
                               <Button
                                 variant="secondary"
                                 size="md"
