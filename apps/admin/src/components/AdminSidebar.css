@@ -360,13 +360,14 @@
   line-height: 19px;
 }
 
-.admin-snb-subitem-right {
+.admin-snb-subitem-label:has(.admin-snb-pending-dot) {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .admin-snb-pending-dot {
+  flex-shrink: 0;
   width: 6px;
   height: 6px;
   border-radius: 50%;

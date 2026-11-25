@@ -93,7 +93,7 @@ describe('CurationFeedService.receive', () => {
       existing: existingRow({ external_revision: 'rev-2' }),
     });
     const matcher = makeMatcher();
-    const service = new CurationFeedService(repo as any, matcher as any);
+    const service = new CurationFeedService(repo, matcher as any);
 
     const result = await service.receive(payload(12, 0, 'rev-2'));
 
@@ -114,7 +114,7 @@ describe('CurationFeedService.receive', () => {
 
   it('매칭 후 남은 곡이 minTracks보다 적으면 rejected', async () => {
     const repo = makeRepo({ settings: settings({ minTracks: 10 }) });
-    const service = new CurationFeedService(repo as any, makeMatcher() as any);
+    const service = new CurationFeedService(repo, makeMatcher() as any);
 
     const result = await service.receive(payload(12, 3));
 
@@ -130,7 +130,7 @@ describe('CurationFeedService.receive', () => {
 
   it('매칭 안 된 곡은 빼고 만든다. autoPublish=false면 비활성 초안', async () => {
     const repo = makeRepo({ settings: settings({ autoPublish: true }) });
-    const service = new CurationFeedService(repo as any, makeMatcher() as any);
+    const service = new CurationFeedService(repo, makeMatcher() as any);
 
     const result = await service.receive(payload(12, 2));
 
@@ -156,11 +156,28 @@ describe('CurationFeedService.receive', () => {
     expect(row.cover).toContain('600x600bb');
     // 부제 '12곡'은 매칭된 곡 수(10곡)로 맞춘다
     expect(row.subtitle).toBe('10곡');
+    // 빠진 곡은 관리자 화면용으로 남긴다
+    expect(row.external_meta.skipped).toEqual([
+      {
+        position: 1,
+        artist: 'Artist 0',
+        title: 'Song 0',
+        searchQuery: 'nomatch 0',
+        reason: 'not_matched',
+      },
+      {
+        position: 2,
+        artist: 'Artist 1',
+        title: 'Song 1',
+        searchQuery: 'nomatch 1',
+        reason: 'not_matched',
+      },
+    ]);
   });
 
   it('수신 측 autoPublish=true이고 요청도 막지 않으면 바로 게시한다', async () => {
     const repo = makeRepo({ settings: settings({ autoPublish: true }) });
-    const service = new CurationFeedService(repo as any, makeMatcher() as any);
+    const service = new CurationFeedService(repo, makeMatcher() as any);
     const p = payload(10);
     p.playlists[0].autoPublish = true;
 
@@ -174,7 +191,7 @@ describe('CurationFeedService.receive', () => {
       settings: settings(),
       existing: existingRow({ title: '관리자가 고친 제목' }),
     });
-    const service = new CurationFeedService(repo as any, makeMatcher() as any);
+    const service = new CurationFeedService(repo, makeMatcher() as any);
 
     const result = await service.receive(payload(12));
 
@@ -191,7 +208,7 @@ describe('CurationFeedService.receive', () => {
   it('설정에서 꺼져 있으면 모두 rejected', async () => {
     const repo = makeRepo({ settings: settings({ enabled: false }) });
     const matcher = makeMatcher();
-    const service = new CurationFeedService(repo as any, matcher as any);
+    const service = new CurationFeedService(repo, matcher as any);
 
     const result = await service.receive(payload(12));
 
@@ -203,7 +220,7 @@ describe('CurationFeedService.receive', () => {
 describe('CurationFeedService.receiveIdempotent', () => {
   it('같은 키로 24시간 안에 다시 오면 처음 결과를 돌려준다', async () => {
     const repo = makeRepo({ settings: settings() });
-    const service = new CurationFeedService(repo as any, makeMatcher() as any);
+    const service = new CurationFeedService(repo, makeMatcher() as any);
     const key = 'a'.repeat(64);
     const t0 = 1_000_000;
 

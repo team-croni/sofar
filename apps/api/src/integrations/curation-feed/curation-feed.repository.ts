@@ -9,7 +9,7 @@ export interface FeedPlaylistRow {
   cover: string;
   is_active: boolean;
   external_revision: string | null;
-  external_meta: { title?: string; cover?: string } | null;
+  external_meta: { title?: string; cover?: string; skipped?: unknown[] } | null;
 }
 
 interface SettingsRow {

@@ -221,19 +221,19 @@ export default function AdminSidebar({
                     }`}
                     onClick={() => handleNavClick(sub.id)}
                   >
-                    <span className="admin-snb-subitem-label">{sub.label}</span>
+                    <span className="admin-snb-subitem-label">
+                      {sub.label}
+                      {sub.pending > 0 && (
+                        <span
+                          className="admin-snb-pending-dot"
+                          role="img"
+                          aria-label={`승인 대기 ${sub.pending}개`}
+                          title={`승인 대기 ${sub.pending}개`}
+                        />
+                      )}
+                    </span>
                     {sub.count !== undefined && (
-                      <span className="admin-snb-subitem-right">
-                        {sub.pending > 0 && (
-                          <span
-                            className="admin-snb-pending-dot"
-                            role="img"
-                            aria-label={`승인 대기 ${sub.pending}개`}
-                            title={`승인 대기 ${sub.pending}개`}
-                          />
-                        )}
-                        <span className="admin-snb-subitem-count">{sub.count}</span>
-                      </span>
+                      <span className="admin-snb-subitem-count">{sub.count}</span>
                     )}
                   </button>
                 );

@@ -86,6 +86,15 @@ export interface FeedPayload {
   playlists: FeedPlaylist[];
 }
 
+/** 원곡 영상을 찾지 못했거나(not_matched) 다른 곡과 같은 영상이라(duplicate) 빠진 곡 */
+export interface FeedSkippedTrack {
+  position: number;
+  artist: string;
+  title: string;
+  searchQuery: string;
+  reason: 'not_matched' | 'duplicate';
+}
+
 export interface FeedAccepted {
   externalId: string;
   id: string;
