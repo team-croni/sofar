@@ -253,7 +253,7 @@ export default function CurationsPage() {
       case 'situation': return '상황별 큐레이션';
       case 'genre': return '장르별 큐레이션';
       case 'user_shared': return '공유 플레이리스트';
-      case 'feed': return '피드 큐레이션';
+      case 'feed': return '외부 피드 큐레이션';
       default: return '전체 큐레이션';
     }
   };
@@ -302,19 +302,23 @@ export default function CurationsPage() {
                   {playlists.filter((p) => p.category === 'genre').length}
                 </span>
               </button>
+              {/* 위는 카테고리별, 아래는 들어온 경로별 묶음 */}
+              <span className="admin-tab-divider" aria-hidden="true" />
               <button
                 className={`admin-tab-btn ${activeTab === 'feed' ? 'active' : ''}`}
                 onClick={() => handleTabChange('feed')}
-                title="외부 큐레이션 피드로 받은 플레이리스트"
+                title={
+                  feedPendingCount > 0
+                    ? `외부 큐레이션 피드로 받은 플레이리스트 (승인 대기 ${feedPendingCount}개)`
+                    : '외부 큐레이션 피드로 받은 플레이리스트'
+                }
               >
-                <span>피드</span>
+                <span>외부 피드</span>
                 <span className="admin-tab-badge">
                   {feedPlaylists.length}
                 </span>
                 {feedPendingCount > 0 && (
-                  <span className="feed-pending-count" title={`승인 대기 ${feedPendingCount}개`}>
-                    대기 {feedPendingCount}
-                  </span>
+                  <span className="pending-dot" role="img" aria-label={`승인 대기 ${feedPendingCount}개`} />
                 )}
               </button>
               <button
@@ -339,6 +343,13 @@ export default function CurationsPage() {
               </Button>
             </div>
           </div>
+
+          {activeTab === 'feed' && feedPendingCount > 0 && (
+            <div className="feed-pending-notice">
+              <span className="pending-dot" aria-hidden="true" />
+              승인 대기 중인 플레이리스트가 {feedPendingCount}개 있습니다. 노출 여부의 &lsquo;승인 대기&rsquo;를 누르면 게시됩니다.
+            </div>
+          )}
 
           {activeTab === 'user_shared' ? (
             isUserLoading ? (

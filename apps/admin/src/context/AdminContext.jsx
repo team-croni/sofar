@@ -519,6 +519,8 @@ export function AdminProvider({ children }) {
     theme: playlists.filter((p) => p.category === 'theme').length,
     situation: playlists.filter((p) => p.category === 'situation').length,
     genre: playlists.filter((p) => p.category === 'genre').length,
+    feed: playlists.filter((p) => p.source === 'curation_feed').length,
+    feed_pending: playlists.filter((p) => p.source === 'curation_feed' && !p.is_active).length,
     user_shared: userPlaylists.length,
     users: users.length,
     searchKeywords: searchRankingData.stats?.totalKeywordsCount || 0,

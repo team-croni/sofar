@@ -1321,8 +1321,36 @@
   font-size: 0.68rem;
 }
 
-.feed-pending-count {
-  font-size: 0.68rem;
-  color: var(--primary-warm);
-  font-variant-numeric: tabular-nums;
+.admin-category-tabs {
+  align-items: center;
+}
+
+.admin-tab-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 0.35rem;
+  background: var(--border-cozy);
+}
+
+/* 승인 대기 표시 (탭·사이드바·안내 공용) */
+.pending-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary-warm);
+  box-shadow: 0 0 0 3px rgba(212, 163, 115, 0.18);
+  flex-shrink: 0;
+}
+
+.feed-pending-notice {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+  padding: 0.7rem 1rem;
+  border-radius: 10px;
+  background: rgba(212, 163, 115, 0.08);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.5;
 }
