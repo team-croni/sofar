@@ -1279,3 +1279,21 @@
   flex-shrink: 0;
 }
 
+
+/* 외부 큐레이션 피드 */
+.status-badge.pending {
+  background: rgba(212, 163, 115, 0.12);
+  color: var(--primary-warm);
+  border: 1px solid rgba(212, 163, 115, 0.3);
+}
+
+.badge-feed {
+  flex-shrink: 0;
+  font-size: 0.68rem;
+}
+
+.feed-pending-count {
+  font-size: 0.68rem;
+  color: var(--primary-warm);
+  font-variant-numeric: tabular-nums;
+}

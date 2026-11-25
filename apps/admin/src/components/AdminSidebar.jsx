@@ -15,6 +15,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
+  Workflow,
 } from 'lucide-react';
 import { Logo, Button } from '@sofar/ui';
 import { useAdmin } from '../context/AdminContext';
@@ -45,6 +46,7 @@ export default function AdminSidebar({
   const isSearchRankingPage = location.pathname === '/search-ranking';
   const isUsersPage = location.pathname === '/users';
   const isRecommendationPage = location.pathname === '/recommendation';
+  const isAutomationPage = location.pathname === '/automation';
   const isEditorPage = location.pathname.startsWith('/playlist/');
 
   const handleDashboardClick = () => {
@@ -248,6 +250,20 @@ export default function AdminSidebar({
                 <Sparkles size={18} />
               </span>
               <span className="admin-snb-item-label">추천 성과</span>
+            </div>
+          </button>
+
+          {/* 자동화 설정 (외부 큐레이션 피드) */}
+          <button
+            className={`admin-snb-item ${isAutomationPage ? 'active' : ''}`}
+            onClick={() => navigate('/automation')}
+            title={isCollapsed ? '자동화 설정' : undefined}
+          >
+            <div className="admin-snb-item-left">
+              <span className="admin-snb-item-icon">
+                <Workflow size={18} />
+              </span>
+              <span className="admin-snb-item-label">자동화 설정</span>
             </div>
           </button>
 

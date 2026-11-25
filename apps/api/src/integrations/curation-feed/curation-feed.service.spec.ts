@@ -1,0 +1,251 @@
+import { CurationFeedService, feedPlaylistId } from './curation-feed.service';
+import { FeedPlaylistRow } from './curation-feed.repository';
+import {
+  DEFAULT_FEED_SETTINGS,
+  FeedPayload,
+  FeedSettings,
+  parseFeedPayload,
+} from './curation-feed.types';
+
+function makeRepo(opts: {
+  settings?: FeedSettings | null;
+  existing?: FeedPlaylistRow | null;
+}) {
+  return {
+    getSettings: jest.fn().mockResolvedValue(opts.settings ?? null),
+    saveSettings: jest.fn(),
+    findByExternalId: jest.fn().mockResolvedValue(opts.existing ?? null),
+    insertPlaylist: jest.fn(async (row: { id: string }) => row.id),
+    updatePlaylist: jest.fn().mockResolvedValue(undefined),
+  };
+}
+
+/** 검색어에 'nomatch'가 들어간 곡은 매칭 실패로 처리한다 */
+function makeMatcher() {
+  return {
+    matchOriginalTrack: jest.fn(
+      async ({ searchQuery }: { searchQuery: string }) =>
+        searchQuery.includes('nomatch')
+          ? null
+          : { youtube_video_id: `vid-${searchQuery}`, durationSec: 200 },
+    ),
+  };
+}
+
+function payload(
+  trackCount: number,
+  unmatched = 0,
+  revision = 'rev-2',
+): FeedPayload {
+  const tracks = Array.from({ length: trackCount }, (_, i) => ({
+    position: i + 1,
+    artist: `Artist ${i}`,
+    title: `Song ${i}`,
+    catalog: { artist: `Artist ${i}`, title: `Song ${i}` },
+    durationSec: 200,
+    artworkUrl: 'https://is1-ssl.mzstatic.com/image/a/100x100bb.jpg',
+    searchQuery: i < unmatched ? `nomatch ${i}` : `q ${i}`,
+  }));
+  const parsed = parseFeedPayload({
+    version: 1,
+    generatedAt: '2026-11-26T07:00:00.000Z',
+    playlists: [
+      {
+        externalId: 'cf:genre:hiphop',
+        revision,
+        category: 'genre',
+        categoryKey: 'genre:hiphop',
+        title: '힙합 / 랩 에센셜',
+        subtitle: `${trackCount}곡`,
+        tags: ['genre:hiphop'],
+        autoPublish: false,
+        tracks,
+      },
+    ],
+  });
+  if ('error' in parsed) throw new Error(parsed.error);
+  return parsed.value;
+}
+
+const existingRow = (over: Partial<FeedPlaylistRow> = {}): FeedPlaylistRow => ({
+  id: 'feed-genre-hiphop-1234',
+  title: '힙합 / 랩 에센셜',
+  cover: 'https://is1-ssl.mzstatic.com/image/a/600x600bb.jpg',
+  is_active: true,
+  external_revision: 'rev-1',
+  external_meta: {
+    title: '힙합 / 랩 에센셜',
+    cover: 'https://is1-ssl.mzstatic.com/image/a/600x600bb.jpg',
+  },
+  ...over,
+});
+
+const settings = (over: Partial<FeedSettings> = {}): FeedSettings => ({
+  ...DEFAULT_FEED_SETTINGS,
+  minTracks: 10,
+  ...over,
+});
+
+describe('CurationFeedService.receive', () => {
+  it('revision이 저장된 값과 같으면 매칭·저장 없이 unchanged', async () => {
+    const repo = makeRepo({
+      settings: settings(),
+      existing: existingRow({ external_revision: 'rev-2' }),
+    });
+    const matcher = makeMatcher();
+    const service = new CurationFeedService(repo as any, matcher as any);
+
+    const result = await service.receive(payload(12, 0, 'rev-2'));
+
+    expect(result).toEqual({
+      accepted: [
+        {
+          externalId: 'cf:genre:hiphop',
+          id: 'feed-genre-hiphop-1234',
+          status: 'unchanged',
+        },
+      ],
+      rejected: [],
+    });
+    expect(matcher.matchOriginalTrack).not.toHaveBeenCalled();
+    expect(repo.updatePlaylist).not.toHaveBeenCalled();
+    expect(repo.insertPlaylist).not.toHaveBeenCalled();
+  });
+
+  it('매칭 후 남은 곡이 minTracks보다 적으면 rejected', async () => {
+    const repo = makeRepo({ settings: settings({ minTracks: 10 }) });
+    const service = new CurationFeedService(repo as any, makeMatcher() as any);
+
+    const result = await service.receive(payload(12, 3));
+
+    expect(result.accepted).toEqual([]);
+    expect(result.rejected).toEqual([
+      {
+        externalId: 'cf:genre:hiphop',
+        reason: 'tracks: 3 of 12 could not be matched (minimum 10)',
+      },
+    ]);
+    expect(repo.insertPlaylist).not.toHaveBeenCalled();
+  });
+
+  it('매칭 안 된 곡은 빼고 만든다. autoPublish=false면 비활성 초안', async () => {
+    const repo = makeRepo({ settings: settings({ autoPublish: true }) });
+    const service = new CurationFeedService(repo as any, makeMatcher() as any);
+
+    const result = await service.receive(payload(12, 2));
+
+    expect(result.accepted).toEqual([
+      {
+        externalId: 'cf:genre:hiphop',
+        id: feedPlaylistId('cf:genre:hiphop'),
+        status: 'created',
+      },
+    ]);
+    const row = repo.insertPlaylist.mock.calls[0][0] as any;
+    expect(row.tracks).toHaveLength(10);
+    expect(row.tracks[0]).toMatchObject({
+      custom_title: 'Song 2',
+      custom_artist: 'Artist 2',
+      youtube_video_id: 'vid-q 2',
+      searchQuery: 'q 2',
+    });
+    // 요청의 autoPublish=false가 우선 → 관리자 승인 대기
+    expect(row.is_active).toBe(false);
+    expect(row.source).toBe('curation_feed');
+    expect(row.external_id).toBe('cf:genre:hiphop');
+    expect(row.cover).toContain('600x600bb');
+  });
+
+  it('수신 측 autoPublish=true이고 요청도 막지 않으면 바로 게시한다', async () => {
+    const repo = makeRepo({ settings: settings({ autoPublish: true }) });
+    const service = new CurationFeedService(repo as any, makeMatcher() as any);
+    const p = payload(10);
+    p.playlists[0].autoPublish = true;
+
+    await service.receive(p);
+
+    expect((repo.insertPlaylist.mock.calls[0][0] as any).is_active).toBe(true);
+  });
+
+  it('갱신 때 게시 상태와 관리자가 바꾼 제목은 유지하고 곡만 바꾼다', async () => {
+    const repo = makeRepo({
+      settings: settings(),
+      existing: existingRow({ title: '관리자가 고친 제목' }),
+    });
+    const service = new CurationFeedService(repo as any, makeMatcher() as any);
+
+    const result = await service.receive(payload(12));
+
+    expect(result.accepted[0].status).toBe('updated');
+    const [id, patch] = repo.updatePlaylist.mock.calls[0] as [string, any];
+    expect(id).toBe('feed-genre-hiphop-1234');
+    expect(patch).not.toHaveProperty('is_active');
+    expect(patch).not.toHaveProperty('title');
+    expect(patch.cover).toContain('600x600bb'); // 표지는 손대지 않았으므로 피드 값
+    expect(patch.tracks).toHaveLength(12);
+    expect(patch.external_revision).toBe('rev-2');
+  });
+
+  it('설정에서 꺼져 있으면 모두 rejected', async () => {
+    const repo = makeRepo({ settings: settings({ enabled: false }) });
+    const matcher = makeMatcher();
+    const service = new CurationFeedService(repo as any, matcher as any);
+
+    const result = await service.receive(payload(12));
+
+    expect(result.rejected[0].reason).toBe('curation feed is disabled');
+    expect(matcher.matchOriginalTrack).not.toHaveBeenCalled();
+  });
+});
+
+describe('CurationFeedService.receiveIdempotent', () => {
+  it('같은 키로 24시간 안에 다시 오면 처음 결과를 돌려준다', async () => {
+    const repo = makeRepo({ settings: settings() });
+    const service = new CurationFeedService(repo as any, makeMatcher() as any);
+    const key = 'a'.repeat(64);
+    const t0 = 1_000_000;
+
+    const first = await service.receiveIdempotent(key, payload(12), t0);
+    const second = await service.receiveIdempotent(
+      key,
+      payload(12),
+      t0 + 60_000,
+    );
+    expect(second).toBe(first);
+    expect(repo.findByExternalId).toHaveBeenCalledTimes(1);
+
+    await service.receiveIdempotent(key, payload(12), t0 + 25 * 3600 * 1000);
+    expect(repo.findByExternalId).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('parseFeedPayload', () => {
+  it('형식이 틀리면 error', () => {
+    expect(parseFeedPayload({ version: 2, playlists: [] })).toHaveProperty(
+      'error',
+    );
+    expect(
+      parseFeedPayload({ version: 1, playlists: [{ externalId: 'x' }] }),
+    ).toHaveProperty('error');
+  });
+
+  it('https가 아닌 이미지 주소는 버린다', () => {
+    const parsed = parseFeedPayload({
+      version: 1,
+      playlists: [
+        {
+          externalId: 'cf:x',
+          revision: 'r',
+          category: 'theme',
+          title: 't',
+          tracks: [
+            { artist: 'a', title: 'b', artworkUrl: 'javascript:alert(1)' },
+          ],
+        },
+      ],
+    });
+    if ('error' in parsed) throw new Error(parsed.error);
+    expect(parsed.value.playlists[0].tracks[0].artworkUrl).toBeNull();
+    expect(parsed.value.playlists[0].tracks[0].searchQuery).toBe('a b');
+  });
+});
