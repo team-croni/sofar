@@ -46,6 +46,7 @@ export default function CurationsPage() {
     role: 'button',
     tabIndex: 0,
     title: '곡 목록 보기',
+    'aria-label': `${playlist.title || '플레이리스트'} 곡 목록 보기`,
     onClick: () => setPreview({ playlist, editPath }),
     onKeyDown: (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
