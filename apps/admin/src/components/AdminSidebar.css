@@ -360,6 +360,20 @@
   line-height: 19px;
 }
 
+.admin-snb-subitem-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-snb-pending-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary-warm);
+  box-shadow: 0 0 0 3px rgba(212, 163, 115, 0.18);
+}
+
 .admin-snb-subitem.active .admin-snb-subitem-count {
   background: rgba(255, 255, 255, 0.12);
   color: var(--text-primary);

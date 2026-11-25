@@ -114,6 +114,12 @@ export default function AdminSidebar({
       count: displayCounts.genre,
     },
     {
+      id: 'feed',
+      label: '외부 피드 큐레이션',
+      count: displayCounts.feed,
+      pending: displayCounts.feed_pending,
+    },
+    {
       id: 'user_shared',
       label: '공유 플레이리스트',
       count: displayCounts.user_shared,
@@ -217,7 +223,17 @@ export default function AdminSidebar({
                   >
                     <span className="admin-snb-subitem-label">{sub.label}</span>
                     {sub.count !== undefined && (
-                      <span className="admin-snb-subitem-count">{sub.count}</span>
+                      <span className="admin-snb-subitem-right">
+                        {sub.pending > 0 && (
+                          <span
+                            className="admin-snb-pending-dot"
+                            role="img"
+                            aria-label={`승인 대기 ${sub.pending}개`}
+                            title={`승인 대기 ${sub.pending}개`}
+                          />
+                        )}
+                        <span className="admin-snb-subitem-count">{sub.count}</span>
+                      </span>
                     )}
                   </button>
                 );
