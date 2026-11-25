@@ -13,6 +13,7 @@ import {
   FeedPlaylist,
   FeedRejected,
   FeedResult,
+  FeedSkippedTrack,
   FeedSettings,
   FeedTrack,
 } from './curation-feed.types';
@@ -171,8 +172,8 @@ export class CurationFeedService {
       };
     }
 
-    const tracks = await this.matchTracks(playlist.tracks);
-    const unmatched = playlist.tracks.length - tracks.length;
+    const { tracks, skipped } = await this.matchTracks(playlist.tracks);
+    const unmatched = skipped.length;
     if (tracks.length < settings.minTracks) {
       const reason =
         unmatched > 0
@@ -197,7 +198,8 @@ export class CurationFeedService {
       tracks,
       source: 'curation_feed',
       external_revision: playlist.revision,
-      external_meta: { title: playlist.title, cover: feedCover },
+      // 빠진 곡은 관리자 화면에서 볼 수 있게 남긴다
+      external_meta: { title: playlist.title, cover: feedCover, skipped },
       updated_at: now,
     };
 
@@ -255,7 +257,9 @@ export class CurationFeedService {
   }
 
   /** 곡마다 원곡 영상을 찾는다. 찾지 못한 곡과 같은 영상이 겹친 곡은 뺀다 */
-  private async matchTracks(tracks: FeedTrack[]): Promise<CuratedTrackDto[]> {
+  private async matchTracks(
+    tracks: FeedTrack[],
+  ): Promise<{ tracks: CuratedTrackDto[]; skipped: FeedSkippedTrack[] }> {
     const matched = await mapLimit(tracks, MATCH_CONCURRENCY, async (t) => {
       try {
         const altQuery = t.catalog
@@ -277,8 +281,19 @@ export class CurationFeedService {
 
     const seen = new Set<string>();
     const out: CuratedTrackDto[] = [];
-    for (const m of matched) {
-      if (!m || seen.has(m.hit.youtube_video_id)) continue;
+    const skipped: FeedSkippedTrack[] = [];
+    matched.forEach((m, i) => {
+      const t = tracks[i];
+      const skip = (reason: FeedSkippedTrack['reason']) =>
+        skipped.push({
+          position: t.position,
+          artist: t.artist,
+          title: t.title,
+          searchQuery: t.searchQuery,
+          reason,
+        });
+      if (!m) return skip('not_matched');
+      if (seen.has(m.hit.youtube_video_id)) return skip('duplicate');
       seen.add(m.hit.youtube_video_id);
       out.push({
         id: `cf-${m.hit.youtube_video_id}`,
@@ -289,7 +304,7 @@ export class CurationFeedService {
         durationSec: m.track.durationSec || m.hit.durationSec || undefined,
         searchQuery: m.track.searchQuery,
       });
-    }
-    return out;
+    });
+    return { tracks: out, skipped };
   }
 }

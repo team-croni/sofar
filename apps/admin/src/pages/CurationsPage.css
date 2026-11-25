@@ -1354,3 +1354,36 @@
   font-size: 0.78rem;
   line-height: 1.5;
 }
+
+/* 플레이리스트 칸을 누르면 곡 목록 미리보기 */
+.playlist-cover-cell.clickable {
+  margin: -0.35rem -0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.playlist-cover-cell.clickable:hover,
+.playlist-cover-cell.clickable:focus-visible {
+  background: rgba(255, 255, 255, 0.04);
+  outline: none;
+}
+
+.playlist-cover-cell.clickable:focus-visible {
+  box-shadow: 0 0 0 2px rgba(212, 163, 115, 0.45);
+}
+
+.playlist-cover-cell.clickable:hover .playlist-title-text {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(255, 255, 255, 0.3);
+}
+
+.track-skipped-note {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--primary-warm);
+  white-space: nowrap;
+}

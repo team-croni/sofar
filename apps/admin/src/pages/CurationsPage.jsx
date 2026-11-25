@@ -3,6 +3,7 @@ import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Button, Input, Badge, Logo } from '../components/ui';
 import { Plus, Trash2, Edit, ArrowUp, ArrowDown, Eye, EyeOff, Loader2, ListMusic, Lock, Sparkles, Radio, Clock, CheckCircle2 } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
+import PlaylistTracksModal, { skippedTracksOf } from '../components/PlaylistTracksModal';
 import { useAdmin } from '../context/AdminContext';
 import { useToast } from '../context/ToastContext';
 import './CurationsPage.css';
@@ -37,6 +38,22 @@ export default function CurationsPage() {
   const [authError, setAuthError] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
   const [activeTab, setActiveTab] = useState(categoryParam || 'all');
+  // 곡 목록 미리보기: { playlist, editPath }
+  const [preview, setPreview] = useState(null);
+
+  /** 행의 플레이리스트 칸을 눌렀을 때 곡 목록을 연다 (Enter·Space도 지원) */
+  const openPreviewProps = (playlist, editPath) => ({
+    role: 'button',
+    tabIndex: 0,
+    title: '곡 목록 보기',
+    onClick: () => setPreview({ playlist, editPath }),
+    onKeyDown: (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        setPreview({ playlist, editPath });
+      }
+    },
+  });
 
   useEffect(() => {
     const targetCategory = categoryParam || 'all';
@@ -382,7 +399,10 @@ export default function CurationsPage() {
                       return (
                         <tr key={item.id}>
                           <td>
-                            <div className="playlist-cover-cell">
+                            <div
+                              className="playlist-cover-cell clickable"
+                              {...openPreviewProps(item, `/playlist/${item.id}?type=user`)}
+                            >
                               {item.cover || item.cover_url ? (
                                 <img
                                   src={item.cover || item.cover_url}
@@ -485,6 +505,7 @@ export default function CurationsPage() {
                     const isSystem = Boolean(item.is_system);
                     const isFeed = item.source === 'curation_feed';
                     const isPending = isFeed && !item.is_active;
+                    const skippedCount = isFeed ? skippedTracksOf(item).length : 0;
 
                     return (
                       <tr key={item.id} className={isSystem ? 'system-curation-row' : ''}>
@@ -517,7 +538,10 @@ export default function CurationsPage() {
                           )}
                         </td>
                         <td>
-                          <div className="playlist-cover-cell">
+                          <div
+                            className="playlist-cover-cell clickable"
+                            {...openPreviewProps(item, isSystem ? null : `/playlist/${item.id}`)}
+                          >
                             {item.cover || item.cover_url ? (
                               <img
                                 src={item.cover || item.cover_url}
@@ -562,6 +586,11 @@ export default function CurationsPage() {
                         </td>
                         <td className="col-track-count text-center">
                           {tracksCount}곡
+                          {skippedCount > 0 && (
+                            <span className="track-skipped-note" title="피드로 받았지만 저장하지 않은 곡 (플레이리스트를 누르면 목록이 보입니다)">
+                              {skippedCount}곡 빠짐
+                            </span>
+                          )}
                         </td>
                         <td className="text-center">
                           {isSystem ? (
@@ -634,6 +663,19 @@ export default function CurationsPage() {
               </table>
             </div>
           )}
+      <PlaylistTracksModal
+        playlist={preview?.playlist || null}
+        onClose={() => setPreview(null)}
+        onEdit={
+          preview?.editPath
+            ? () => {
+                const path = preview.editPath;
+                setPreview(null);
+                navigate(path);
+              }
+            : undefined
+        }
+      />
     </AdminLayout>
   );
 }
