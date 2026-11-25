@@ -559,10 +559,22 @@ export default function CurationsPage() {
                               <span>실시간</span>
                             </div>
                           ) : isPending ? (
-                            <div className="status-badge pending static" title="게시하면 메인 앱에 노출됩니다">
-                              <Clock size={12} />
-                              <span>승인 대기</span>
-                            </div>
+                            <button
+                              type="button"
+                              className="status-badge clickable pending"
+                              onClick={() => handleApprove(item)}
+                              title="클릭하여 승인하고 메인 앱에 게시"
+                              aria-label={`'${item.title}' 승인하고 게시`}
+                            >
+                              <span className="status-badge-face idle">
+                                <Clock size={12} />
+                                <span>승인 대기</span>
+                              </span>
+                              <span className="status-badge-face hover" aria-hidden="true">
+                                <CheckCircle2 size={12} />
+                                <span>게시하기</span>
+                              </span>
+                            </button>
                           ) : (
                             <button
                               type="button"
@@ -587,17 +599,6 @@ export default function CurationsPage() {
                             </Button>
                           ) : (
                             <div className="action-row">
-                              {isPending && (
-                                <Button
-                                  variant="primary"
-                                  size="md"
-                                  leadingIcon={<CheckCircle2 size={16} />}
-                                  onClick={() => handleApprove(item)}
-                                  title="승인하고 게시"
-                                >
-                                  게시
-                                </Button>
-                              )}
                               <Button
                                 variant="secondary"
                                 size="md"

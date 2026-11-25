@@ -188,7 +188,11 @@ export class CurationFeedService {
     const common = {
       category: playlist.category,
       category_label: CATEGORY_LABELS[playlist.category],
-      subtitle: playlist.subtitle || `${tracks.length}곡`,
+      // 'N곡' 형태의 부제는 매칭에서 빠진 곡을 반영해 실제 곡 수로 맞춘다
+      subtitle:
+        !playlist.subtitle || /^\d+곡$/.test(playlist.subtitle)
+          ? `${tracks.length}곡`
+          : playlist.subtitle,
       tag: playlist.categoryKey || playlist.tags[0] || '',
       tracks,
       source: 'curation_feed',
