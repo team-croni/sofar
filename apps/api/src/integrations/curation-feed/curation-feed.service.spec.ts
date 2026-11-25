@@ -154,6 +154,8 @@ describe('CurationFeedService.receive', () => {
     expect(row.source).toBe('curation_feed');
     expect(row.external_id).toBe('cf:genre:hiphop');
     expect(row.cover).toContain('600x600bb');
+    // 부제 '12곡'은 매칭된 곡 수(10곡)로 맞춘다
+    expect(row.subtitle).toBe('10곡');
   });
 
   it('수신 측 autoPublish=true이고 요청도 막지 않으면 바로 게시한다', async () => {

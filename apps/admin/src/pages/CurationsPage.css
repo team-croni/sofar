@@ -1282,9 +1282,38 @@
 
 /* 외부 큐레이션 피드 */
 .status-badge.pending {
+  display: inline-grid;
   background: rgba(212, 163, 115, 0.12);
   color: var(--primary-warm);
-  border: 1px solid rgba(212, 163, 115, 0.3);
+}
+
+.status-badge.pending:hover,
+.status-badge.pending:focus-visible {
+  background: rgba(212, 163, 115, 0.22);
+}
+
+/* 두 문구를 같은 칸에 겹쳐 두어 hover 때 폭이 바뀌지 않게 한다 */
+.status-badge-face {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  transition: opacity var(--transition-fast);
+}
+
+.status-badge-face.hover {
+  opacity: 0;
+}
+
+.status-badge.pending:hover .status-badge-face.idle,
+.status-badge.pending:focus-visible .status-badge-face.idle {
+  opacity: 0;
+}
+
+.status-badge.pending:hover .status-badge-face.hover,
+.status-badge.pending:focus-visible .status-badge-face.hover {
+  opacity: 1;
 }
 
 .badge-feed {
