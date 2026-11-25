@@ -363,7 +363,7 @@
 .admin-snb-subitem-label:has(.admin-snb-pending-dot) {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 9px; /* 점의 3px 테두리 빛을 빼면 눈에 보이는 간격은 약 6px */
 }
 
 .admin-snb-pending-dot {
