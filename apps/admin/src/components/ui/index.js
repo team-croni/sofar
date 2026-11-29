@@ -1,1 +1,1 @@
-export { Button, Input, Select, Checkbox, Radio, Card, Badge, Modal, Logo, LoadingScreen, KpiCard, YoutubeIcon } from '@sofar/ui';
+export { Button, Input, Select, Checkbox, Radio, Card, Badge, Modal, Logo, LoadingScreen, KpiCard, SectionCard, YoutubeIcon } from '@sofar/ui';
