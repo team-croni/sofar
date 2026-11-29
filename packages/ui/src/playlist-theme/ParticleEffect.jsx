@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { createSurfaceSystem, supportsSurfaces } from './particleSurfaces';
-import './NowPlayingBackdrop.css';
+import './NowPlayingEffects.css';
 
 /**
  * 캔버스 기반 파티클 효과 (눈 / 비 / 벚꽃 / 반딧불)

@@ -13,3 +13,21 @@ export { default as LoadingScreen } from './LoadingScreen.jsx';
 export { default as KpiCard } from './KpiCard.jsx';
 export { default as SectionCard } from './SectionCard.jsx';
 export { default as YoutubeIcon } from './YoutubeIcon.jsx';
+
+// 플레이리스트 커버 · Now Playing 테마 (웹 앱과 관리자가 함께 쓴다)
+export { default as ParticleEffect } from './playlist-theme/ParticleEffect.jsx';
+export { default as ImageSearchPicker } from './playlist-theme/ImageSearchPicker.jsx';
+export { NowPlayingThemeControls, NowPlayingThemePreview } from './playlist-theme/NowPlayingThemeEditor.jsx';
+export {
+  THEME_BACKGROUND_PRESETS,
+  THEME_EFFECTS,
+  THEME_INTENSITIES,
+  BACKGROUND_MAX_BLUR_PX,
+  DEFAULT_THEME,
+  normalizeTheme,
+  hasCustomTheme,
+  backgroundFilter,
+  PLAYLIST_COVER_PRESETS,
+  COVER_SEARCH_KEYWORDS,
+} from './playlist-theme/theme.js';
+export { PARTICLES_SUSPENDED_CLASS } from './playlist-theme/particleSurfaces.js';

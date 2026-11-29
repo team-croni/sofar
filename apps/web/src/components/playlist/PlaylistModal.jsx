@@ -1,8 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { Music, Wallpaper, ListMusic, RotateCcw } from 'lucide-react';
 import { Modal, Button, Input } from '../ui';
-import { NowPlayingThemeControls, NowPlayingThemePreview } from './NowPlayingThemeEditor';
-import ImageSearchPicker from '../common/ImageSearchPicker';
+import {
+  NowPlayingThemeControls,
+  NowPlayingThemePreview,
+  ImageSearchPicker,
+  PLAYLIST_COVER_PRESETS,
+  COVER_SEARCH_KEYWORDS,
+} from '@sofar/ui';
 import {
   getPlaylistTheme,
   normalizeTheme,
@@ -10,29 +15,10 @@ import {
   THEME_EFFECTS,
   THEME_INTENSITIES,
 } from '../../utils/nowPlayingTheme';
-import './PlaylistEditor.css';
+import '@sofar/ui/playlist-theme/PlaylistThemeEditor.css';
 
-export const PLAYLIST_COVER_PRESETS = [
-  { label: '자동', url: '' },
-  { label: '봄 감성', url: 'https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=500&q=80' },
-  { label: '밤 산책', url: 'https://images.unsplash.com/photo-1519501025264-65ba15a82390?auto=format&fit=crop&w=500&q=80' },
-  { label: '로파이', url: 'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?auto=format&fit=crop&w=500&q=80' },
-  { label: '카페 라운지', url: 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=500&q=80' },
-  { label: '여름 바다', url: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=500&q=80' },
-  { label: '비 오는 날', url: 'https://images.unsplash.com/photo-1515694346937-94d85e41e6f0?auto=format&fit=crop&w=500&q=80' }
-];
-
-// 커버 이미지 검색 키워드 (한국어 라벨 → 영어 검색어)
-const COVER_SEARCH_KEYWORDS = [
-  { label: '감성', query: 'aesthetic' },
-  { label: '하늘', query: 'sky clouds' },
-  { label: '꽃', query: 'flowers' },
-  { label: '바다', query: 'ocean' },
-  { label: '카페', query: 'coffee cafe' },
-  { label: '야경', query: 'city lights night' },
-  { label: '노을', query: 'sunset' },
-  { label: 'LP', query: 'vinyl record' },
-];
+// 커버 프리셋·검색어는 관리자와 함께 쓰도록 @sofar/ui에 있다
+export { PLAYLIST_COVER_PRESETS };
 
 const TABS = [
   { id: 'info', label: '기본 정보', icon: <ListMusic size={15} /> },

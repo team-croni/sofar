@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Search, Check, Loader2, LayoutGrid, X } from 'lucide-react';
-import { Input } from '../ui';
-import { searchImages, smallThumbFor, ImageSearchRateLimitError } from '../../utils/imageSearch';
+import Input from '../Input.jsx';
+import { searchImages, smallThumbFor, ImageSearchRateLimitError } from './imageSearch';
 import './ImageSearchPicker.css';
 
 const MODES = [

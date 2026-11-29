@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.js",
     "./styles/variables.css": "./src/styles/variables.css",
-    "./styles/*": "./src/styles/*"
+    "./styles/*": "./src/styles/*",
+    "./playlist-theme/*": "./src/playlist-theme/*"
   },
   "dependencies": {
     "lucide-react": "^1.24.0",
