@@ -1,0 +1,525 @@
+/* ── 플레이리스트 편집 화면 ──
+ * 위 요약 바 + [설정 탭 | 수록곡] 두 패널. 화면 높이에 맞추고 패널 안만 스크롤한다.
+ * 1100px 이하에서는 한 줄로 쌓고 페이지가 스크롤한다.
+ */
+.ple {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  word-break: keep-all;
+}
+
+.ple-muted {
+  color: var(--text-muted);
+}
+
+.ple-loading {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 320px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* ── 위 요약 바 ── */
+.ple-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.ple-identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* 커버와 글자 묶음의 높이를 같게 맞춘다: 16 + 2 + 24 + 2 + 20 = 64px */
+.ple-identity-cover {
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+}
+
+.ple-identity-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ple-identity-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  height: 64px;
+  min-width: 0;
+}
+
+.ple-identity-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 16px;
+  line-height: 16px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ple-identity-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--text-active);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ple-identity-title.is-placeholder {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.ple-identity-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+  line-height: 20px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ple-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  line-height: 1;
+  border-radius: 999px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.ple-pill.live {
+  background: rgba(129, 199, 132, 0.12);
+  color: var(--success);
+}
+
+.ple-pill.muted {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted);
+}
+
+.ple-top-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* ── 두 패널 ── */
+.ple-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(360px, 440px) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.ple-panel {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border: 1px solid var(--border-cozy);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.ple-panel-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 20px 24px;
+}
+
+/* 설정 탭 */
+.ple-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 8px 8px 0;
+  border-bottom: 1px solid var(--border-cozy);
+  flex-shrink: 0;
+}
+
+.ple-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px 11px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--transition-fast);
+}
+
+.ple-tab:hover {
+  color: var(--text-primary);
+}
+
+.ple-tab.active {
+  color: var(--text-active);
+}
+
+.ple-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--primary-warm);
+}
+
+.ple-tab:focus-visible {
+  outline: 2px solid var(--primary-warm);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+.ple-tab-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--primary-warm);
+}
+
+.ple-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ple-field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.ple-toggle-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.ple-toggle-desc {
+  padding-left: 28px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.ple-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ple-link-btn:hover {
+  color: var(--text-primary);
+}
+
+/* 커버 탭 */
+.ple-cover-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.ple-cover-big {
+  width: 120px;
+  height: 120px;
+  flex-shrink: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+
+.ple-cover-big img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ple-cover-hero-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ple-cover-state {
+  font-size: 13px;
+  color: var(--text-active);
+}
+
+/* Now Playing 탭: 미리보기를 위에 붙여 두고 아래 설정을 스크롤 */
+.ple-np {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.ple-np-preview {
+  position: sticky;
+  top: -18px;
+  z-index: 2;
+  margin: -18px -20px 0;
+  padding: 18px 20px 12px;
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border-cozy);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 패널 안에서는 미리보기를 낮게: 아래 설정이 더 많이 보이게 */
+.ple-np-preview .np-preview {
+  aspect-ratio: 16 / 7.5;
+}
+
+.ple-np-preview .np-preview-record {
+  width: 24%;
+  margin-bottom: 0.5rem;
+}
+
+.ple-np-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.ple-np-controls {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+/* ── 수록곡 패널 ── */
+.ple-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 12px 20px;
+  flex-shrink: 0;
+}
+
+.ple-panel-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ple-panel-title h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-active);
+}
+
+.ple-tracks {
+  overflow: visible;
+}
+
+.ple-tracks.drag-over-active {
+  border-color: rgba(212, 163, 115, 0.5);
+}
+
+.ple-tracks-search {
+  padding: 0 16px 12px;
+  flex-shrink: 0;
+}
+
+.ple-tracks-scroll {
+  padding: 0 12px 16px;
+  border-top: 1px solid var(--border-cozy);
+  padding-top: 12px;
+  border-bottom-left-radius: 16px;
+  border-bottom-right-radius: 16px;
+}
+
+/* 두 칸 화면에 맞춰 곡 카드를 조금 촘촘하게 */
+.ple-tracks .track-item-card {
+  padding: 0.6rem 0.65rem;
+}
+
+.ple-tracks .editor-tracks-container {
+  gap: 0.4rem;
+}
+
+.ple-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 56px 24px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ple-empty p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* 곡 가져오기 메뉴 */
+.ple-menu {
+  position: relative;
+}
+
+.ple-menu-caret {
+  margin-left: 2px;
+  transition: transform var(--transition-fast);
+}
+
+.ple-menu-caret.open {
+  transform: rotate(180deg);
+}
+
+.ple-menu-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 200;
+  width: 260px;
+  padding: 6px;
+  border: 1px solid var(--border-cozy-hover, rgba(255, 255, 255, 0.14));
+  border-radius: 12px;
+  background: var(--bg-popover, rgba(20, 18, 21, 0.96));
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+
+.ple-menu-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ple-menu-item:hover,
+.ple-menu-item:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+  outline: none;
+}
+
+.ple-menu-icon {
+  margin-top: 1px;
+  color: var(--primary-warm);
+}
+
+.ple-menu-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.ple-menu-text .ple-muted {
+  font-size: 11.5px;
+}
+
+/* ── 좁은 화면: 한 줄로 쌓고 페이지가 스크롤 ── */
+@media (max-width: 1100px) {
+  .ple-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ple-panel,
+  .ple-panel-scroll {
+    overflow: visible;
+  }
+
+  .ple-np-preview {
+    position: static;
+    margin: 0;
+    padding: 0 0 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  .ple-top {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ple-top-actions {
+    justify-content: flex-end;
+  }
+
+  .ple-field-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

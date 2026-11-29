@@ -8,7 +8,7 @@ import LyricsEditModal from './LyricsEditModal';
 import AudioVisualizer from './AudioVisualizer';
 import { formatArtistName } from '../../utils/trackUtils';
 import './LyricsViewer.css';
-import { PARTICLES_SUSPENDED_CLASS } from '../nowplaying/particleSurfaces';
+import { PARTICLES_SUSPENDED_CLASS } from '@sofar/ui';
 import { Card } from '../ui';
 import { Edit3, Maximize2, Minimize2, Search, Clock, Pencil, RotateCw, Eye, EyeOff } from 'lucide-react';
 

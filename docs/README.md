@@ -22,7 +22,7 @@
 | [supabase_curated_playlists.sql](./supabase_curated_playlists.sql) | 2026-08-12 | 관리자 큐레이션 플레이리스트 저장 테이블 (장르 카테고리 추가) | v1.1.0 |
 | [category-playlists-spec.md](./category-playlists-spec.md) | 2026-11-20 | 섹션명 'sofar 플레이리스트', 공유 탭 제거(취향 저격 추천으로 이동) 반영 | v1.2.0 |
 | [supabase_profile_settings.sql](./supabase_profile_settings.sql) | 2026-11-19 | 내 정보·설정 페이지용 프로필 설정값, 가입일, 프로필 이미지 버킷 | v1.0.0 |
-| [supabase_now_playing_theme.sql](./supabase_now_playing_theme.sql) | 2026-11-16 | 플레이리스트별 Now Playing 테마(배경·파티클·어둡기·워터마크) 컬럼 | v1.0.0 |
+| [supabase_now_playing_theme.sql](./supabase_now_playing_theme.sql) | 2026-11-29 | 플레이리스트별 Now Playing 테마(배경·파티클·어둡기·워터마크) 컬럼, 관리자 큐레이션에도 같은 열 추가 | v1.1.0 |
 | [supabase_trending_tracks_optimization.sql](./supabase_trending_tracks_optimization.sql) | 2026-08-21 | 가사 조회 인덱스 및 뜨고 있는 음악 랭킹 집계 함수 | v1.0.0 |
 | [playback-system-spec.md](./playback-system-spec.md) | 2026-08-07 | 오디오 플레이어 재생 컨텍스트 & 대기열(Queue) 아키텍처 및 작동 규격 문서 신규 작성 | v1.0.0 |
 | [production-deployment-guide.md](./production-deployment-guide.md) | 2026-08-20 | Supabase Auth Hook / OAuth / Email Templates 규격 및 관리자 CORS 인프라 점검 가이드 최신화 | v1.3.0 |
