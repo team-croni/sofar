@@ -3,6 +3,7 @@ import {
   interleave,
   mergeByTrackId,
   parseArtistRequest,
+  parseMatchRequest,
   pickArtist,
   pickArtistSongs,
 } from './artist-playlist.service';
@@ -136,28 +137,25 @@ describe('ArtistPlaylistService.buildTracks', () => {
     global.fetch = realFetch;
   });
 
-  it('여러 가수를 번갈아 섞고, 영상을 못 찾은 곡은 matched=false로 표시한다', async () => {
+  it('여러 가수를 번갈아 섞고, 검색 없이 저장된 매칭만 붙여 바로 돌려준다', async () => {
     const catalog: Record<string, unknown[]> = {
       'term=A': [{ artistId: 1, artistName: 'A' }],
       'term=B': [{ artistId: 2, artistName: 'B' }],
       'term=C': [],
       'id=1': [song(1, 'a1', { trackId: 1 }), song(1, 'a2', { trackId: 2 })],
-      'id=2': [
-        song(2, 'b1', { trackId: 3 }),
-        song(2, 'nomatch b2', { trackId: 4 }),
-      ],
+      'id=2': [song(2, 'b1', { trackId: 3 })],
     };
     global.fetch = jest.fn(async (url: string) => {
       const key = Object.keys(catalog).find((k) => url.includes(`${k}&`));
       return new Response(JSON.stringify({ results: key ? catalog[key] : [] }));
     }) as any;
     const chart = {
-      matchOriginalTrack: jest.fn(
-        async ({ searchQuery }: { searchQuery: string }) =>
-          searchQuery.includes('nomatch')
-            ? null
-            : { youtube_video_id: `v-${searchQuery}`, durationSec: 200 },
+      getSongMapping: jest.fn(async (q: string) =>
+        q === 'A1 a1'
+          ? { query: q, youtube_video_id: 'saved', durationSec: 200 }
+          : null,
       ),
+      matchOriginalTrack: jest.fn(),
     };
     const service = new ArtistPlaylistService(chart as any);
 
@@ -165,39 +163,90 @@ describe('ArtistPlaylistService.buildTracks', () => {
 
     expect(artists).toEqual([
       { query: 'A', name: 'A', artistId: 1, trackCount: 2 },
-      { query: 'B', name: 'B', artistId: 2, trackCount: 2 },
+      { query: 'B', name: 'B', artistId: 2, trackCount: 1 },
       { query: 'C', name: null, artistId: null, trackCount: 0 },
     ]);
-    expect(tracks.map((t) => [t.custom_title, t.matched])).toEqual([
-      ['a1', true],
-      ['b1', true],
-      ['a2', true],
-      ['nomatch b2', false],
+    expect(
+      tracks.map((t) => [t.custom_title, t.status, t.youtube_video_id]),
+    ).toEqual([
+      ['a1', 'matched', 'saved'],
+      ['b1', 'pending', ''],
+      ['a2', 'pending', ''],
     ]);
-    expect(tracks[3].unmatchedReason).toBe('not_found');
-    expect(tracks[0]).toMatchObject({
-      durationSec: 200,
-      searchQuery: 'A1 a1',
-      sourceArtist: 'A',
-    });
+    // 목록 단계에서는 YouTube 검색을 하지 않는다
+    expect(chart.matchOriginalTrack).not.toHaveBeenCalled();
   });
+});
 
-  it('시간 제한을 넘긴 곡은 기다리지 않고 search_unavailable로 돌려준다', async () => {
-    global.fetch = jest.fn(async (url: string) => {
-      const results = url.includes('entity=musicArtist')
-        ? [{ artistId: 1, artistName: 'A' }]
-        : [song(1, 'a1', { trackId: 1 })];
-      return new Response(JSON.stringify({ results }));
-    }) as any;
-    const chart = { matchOriginalTrack: jest.fn(() => new Promise(() => {})) };
+describe('ArtistPlaylistService.matchTracks', () => {
+  it('곡마다 찾음 · 없음 · 검색 막힘을 구분한다', async () => {
+    class SearchUnavailableError extends Error {}
+    const chart = {
+      matchOriginalTrack: jest.fn(
+        async ({ searchQuery }: { searchQuery: string }) => {
+          if (searchQuery === 'blocked')
+            throw new SearchUnavailableError('paused');
+          return searchQuery === 'none'
+            ? null
+            : { youtube_video_id: `v-${searchQuery}`, durationSec: 210 };
+        },
+      ),
+    };
     const service = new ArtistPlaylistService(chart as any);
 
-    const { tracks } = await service.buildTracks(['A'], 5, 50);
+    const out = await service.matchTracks([
+      { searchQuery: 'ok', durationSec: 200 },
+      { searchQuery: 'none' },
+      { searchQuery: 'blocked' },
+      { searchQuery: 'after' },
+    ]);
 
-    expect(tracks).toHaveLength(1);
-    expect(tracks[0]).toMatchObject({
-      matched: false,
-      unmatchedReason: 'search_unavailable',
-    });
+    expect(
+      out.map((o) => [o.searchQuery, o.status, o.youtube_video_id]),
+    ).toEqual([
+      ['ok', 'matched', 'v-ok'],
+      ['none', 'not_found', ''],
+      ['blocked', 'search_unavailable', ''],
+      // 막힌 뒤의 곡은 시도하지 않고 같은 상태로 돌려준다
+      ['after', 'search_unavailable', ''],
+    ]);
+    expect(chart.matchOriginalTrack).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('ArtistPlaylistService.matchTracks 시간 제한', () => {
+  it('응답이 없는 곡은 시간 제한 뒤 timeout, 남은 곡은 시도하지 않는다', async () => {
+    const chart = { matchOriginalTrack: jest.fn(() => new Promise(() => {})) };
+    const service = new ArtistPlaylistService(chart as any);
+    service.matchTimeoutMs = 30;
+
+    const started = Date.now();
+    const out = await service.matchTracks([
+      { searchQuery: 'slow' },
+      { searchQuery: 'next' },
+    ]);
+
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(out.map((o) => o.status)).toEqual(['timeout', 'timeout']);
+    expect(chart.matchOriginalTrack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('parseMatchRequest', () => {
+  it('1–5곡만, 검색어가 없는 곡은 뺀다', () => {
+    expect(parseMatchRequest({ tracks: [] })).toHaveProperty('error');
+    expect(
+      parseMatchRequest({
+        tracks: Array.from({ length: 6 }, () => ({ searchQuery: 'a' })),
+      }),
+    ).toHaveProperty('error');
+    expect(
+      parseMatchRequest({
+        tracks: [
+          { searchQuery: ' a ', durationSec: 201.4 },
+          { searchQuery: '' },
+        ],
+      }),
+    ).toEqual({ items: [{ searchQuery: 'a', durationSec: 201 }] });
   });
 });

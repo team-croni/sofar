@@ -4,14 +4,17 @@ import { ChartService } from '../chart/chart.service';
 /** 한 번에 고를 수 있는 가수 수와 가수당 곡 수 */
 export const ARTIST_MAX = 10;
 export const PER_ARTIST_MAX = 30;
-const MATCH_CONCURRENCY = 3;
 /** 카탈로그 요청이 몰리지 않게 가수는 둘씩 처리한다 */
 const ARTIST_CONCURRENCY = 2;
 /** 이보다 짧은 곡(스킷·인트로 등)은 뺀다 */
 const MIN_TRACK_SEC = 90;
-/** 영상 매칭 시간 제한: 곡 하나, 전체. 넘으면 그 곡은 '검색이 잠시 막힘'으로 돌려준다 */
-const MATCH_TIMEOUT_MS = 20_000;
-const MATCH_BUDGET_MS = 75_000;
+/**
+ * 곡 하나의 영상 매칭 시간 제한. 서버의 YouTube 검색은 막히지 않도록 하나씩·간격을 두고 보내므로
+ * 곡마다 몇 초씩 걸린다. 그래서 곡 목록은 먼저 돌려주고, 매칭은 화면이 몇 곡씩 따로 요청한다.
+ */
+const MATCH_TIMEOUT_MS = 40_000;
+/** 매칭 요청 한 번에 받는 곡 수 */
+export const MATCH_BATCH_MAX = 5;
 
 class MatchTimeoutError extends Error {}
 
@@ -40,6 +43,21 @@ export interface ArtistResolution {
   trackCount: number;
 }
 
+export type ArtistTrackStatus =
+  'matched' | 'pending' | 'not_found' | 'search_unavailable' | 'timeout';
+
+export interface MatchRequestItem {
+  searchQuery: string;
+  durationSec?: number;
+}
+
+export interface MatchResultItem {
+  searchQuery: string;
+  status: Exclude<ArtistTrackStatus, 'pending'>;
+  youtube_video_id: string;
+  durationSec: number;
+}
+
 export interface ArtistTrack {
   custom_title: string;
   custom_artist: string;
@@ -49,10 +67,11 @@ export interface ArtistTrack {
   searchQuery: string;
   releaseYear?: number;
   youtube_video_id: string;
-  /** 원곡 영상을 찾았는지 */
-  matched: boolean;
-  /** 못 찾은 이유: not_found(찾아봤지만 없음) · search_unavailable(검색이 잠시 막혀 찾아보지 못함) */
-  unmatchedReason?: 'not_found' | 'search_unavailable';
+  /**
+   * matched: 영상 있음 · pending: 아직 찾지 않음(매칭 요청 필요)
+   * not_found: 찾아봤지만 없음 · search_unavailable: YouTube 검색이 막혀 찾지 못함 · timeout: 너무 오래 걸려 건너뜀
+   */
+  status: ArtistTrackStatus;
   /** 어느 입력 가수에서 왔는지 (ArtistResolution.query) */
   sourceArtist: string;
 }
@@ -162,6 +181,8 @@ export function interleave<T>(groups: T[][]): T[] {
 @Injectable()
 export class ArtistPlaylistService {
   private readonly logger = new Logger(ArtistPlaylistService.name);
+  /** 곡 하나의 매칭 시간 제한 (테스트에서 줄일 수 있게 필드로 둔다) */
+  matchTimeoutMs = MATCH_TIMEOUT_MS;
 
   constructor(private readonly chartService: ChartService) {}
 
@@ -221,7 +242,6 @@ export class ArtistPlaylistService {
   async buildTracks(
     artists: string[],
     perArtist: number,
-    budgetMs = MATCH_BUDGET_MS,
   ): Promise<{ artists: ArtistResolution[]; tracks: ArtistTrack[] }> {
     const groups = new Array<{
       query: string;
@@ -265,13 +285,9 @@ export class ArtistPlaylistService {
       return true;
     });
 
-    const tracks = new Array<ArtistTrack>(ordered.length);
-    const deadline = Date.now() + budgetMs;
-    let next = 0;
-    const worker = async () => {
-      while (next < ordered.length) {
-        const i = next++;
-        const { song, sourceArtist } = ordered[i];
+    // 이미 저장된 매칭(관리자 수동 매칭 포함)만 바로 붙이고, 나머지는 화면이 matchTracks로 찾는다
+    const tracks = await Promise.all(
+      ordered.map(async ({ song, sourceArtist }): Promise<ArtistTrack> => {
         const title = song.trackName || '';
         const artist = song.artistName || '';
         const durationSec = song.trackTimeMillis
@@ -281,55 +297,81 @@ export class ArtistPlaylistService {
         const art = song.artworkUrl100
           ? song.artworkUrl100.replace('100x100bb', '600x600bb')
           : '';
-        let hit: { youtube_video_id: string; durationSec: number } | null =
-          null;
-        let searchUnavailable = false;
-        const remaining = deadline - Date.now();
-        try {
-          if (remaining <= 0) throw new MatchTimeoutError('budget exceeded');
-          hit = await withTimeout(
-            this.chartService.matchOriginalTrack({ searchQuery, durationSec }),
-            Math.min(MATCH_TIMEOUT_MS, remaining),
-          );
-        } catch (e: any) {
-          searchUnavailable =
-            e instanceof MatchTimeoutError ||
-            e?.constructor?.name === 'SearchUnavailableError';
-          this.logger.warn(
-            `[ArtistPlaylist] Match failed for "${searchQuery}": ${e?.message || e}`,
-          );
-        }
-        tracks[i] = {
+        const saved = await this.chartService
+          .getSongMapping(searchQuery)
+          .catch(() => null);
+        return {
           custom_title: title,
           custom_artist: artist,
           artwork: art,
           thumbnail: art,
-          durationSec: durationSec || hit?.durationSec || 0,
+          durationSec: durationSec || saved?.durationSec || 0,
           searchQuery,
           ...(song.releaseDate
             ? { releaseYear: new Date(song.releaseDate).getFullYear() }
             : {}),
-          youtube_video_id: hit?.youtube_video_id || '',
-          matched: Boolean(hit?.youtube_video_id),
-          ...(hit?.youtube_video_id
-            ? {}
-            : {
-                unmatchedReason: searchUnavailable
-                  ? ('search_unavailable' as const)
-                  : ('not_found' as const),
-              }),
+          youtube_video_id: saved?.youtube_video_id || '',
+          status: saved?.youtube_video_id ? 'matched' : 'pending',
           sourceArtist,
         };
-      }
-    };
-    await Promise.all(
-      Array.from(
-        { length: Math.min(MATCH_CONCURRENCY, ordered.length) },
-        worker,
-      ),
+      }),
     );
 
     return { artists: resolutions, tracks };
+  }
+
+  /** 곡 몇 개의 원곡 영상을 찾는다 (화면이 목록을 받은 뒤 몇 곡씩 요청한다) */
+  async matchTracks(items: MatchRequestItem[]): Promise<MatchResultItem[]> {
+    const out: MatchResultItem[] = [];
+    // 검색이 막혔거나 너무 늦으면 남은 곡은 시도하지 않고 같은 상태로 돌려준다 (기다리지 않게)
+    let stopped: 'search_unavailable' | 'timeout' | null = null;
+    // 서버 검색은 어차피 하나씩 나가므로 차례로 처리한다
+    for (const item of items) {
+      const target =
+        item.durationSec && item.durationSec > 0 ? item.durationSec : 0;
+      if (stopped) {
+        out.push({
+          searchQuery: item.searchQuery,
+          status: stopped,
+          youtube_video_id: '',
+          durationSec: target,
+        });
+        continue;
+      }
+      try {
+        const hit = await withTimeout(
+          this.chartService.matchOriginalTrack({
+            searchQuery: item.searchQuery,
+            durationSec: target,
+          }),
+          this.matchTimeoutMs,
+        );
+        out.push({
+          searchQuery: item.searchQuery,
+          status: hit?.youtube_video_id ? 'matched' : 'not_found',
+          youtube_video_id: hit?.youtube_video_id || '',
+          durationSec: target || hit?.durationSec || 0,
+        });
+      } catch (e: any) {
+        const status =
+          e instanceof MatchTimeoutError
+            ? 'timeout'
+            : e?.constructor?.name === 'SearchUnavailableError'
+              ? 'search_unavailable'
+              : 'not_found';
+        this.logger.warn(
+          `[ArtistPlaylist] Match ${status} for "${item.searchQuery}": ${e?.message || e}`,
+        );
+        if (status !== 'not_found') stopped = status;
+        out.push({
+          searchQuery: item.searchQuery,
+          status,
+          youtube_video_id: '',
+          durationSec: target,
+        });
+      }
+    }
+    return out;
   }
 }
 
@@ -363,4 +405,32 @@ export function parseArtistRequest(
   )
     return { error: `가수당 곡 수는 1–${PER_ARTIST_MAX} 사이여야 합니다.` };
   return { artists, perArtist: per };
+}
+
+/** 매칭 요청 검증: 곡 1–5개, 검색어 필수 */
+export function parseMatchRequest(
+  body: unknown,
+): { items: MatchRequestItem[] } | { error: string } {
+  const b = (body && typeof body === 'object' ? body : {}) as Record<
+    string,
+    unknown
+  >;
+  if (!Array.isArray(b.tracks) || b.tracks.length === 0)
+    return { error: '찾을 곡이 없습니다.' };
+  if (b.tracks.length > MATCH_BATCH_MAX)
+    return { error: `한 번에 ${MATCH_BATCH_MAX}곡까지 찾을 수 있습니다.` };
+  const items: MatchRequestItem[] = [];
+  for (const t of b.tracks) {
+    if (!t || typeof t !== 'object') continue;
+    const r = t as Record<string, unknown>;
+    const q = typeof r.searchQuery === 'string' ? r.searchQuery.trim() : '';
+    if (!q) continue;
+    const d = Number(r.durationSec);
+    items.push({
+      searchQuery: q.slice(0, 300),
+      durationSec: Number.isFinite(d) && d > 0 && d < 7200 ? Math.round(d) : 0,
+    });
+  }
+  if (items.length === 0) return { error: '찾을 곡이 없습니다.' };
+  return { items };
 }
