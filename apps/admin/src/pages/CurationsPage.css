@@ -1279,3 +1279,136 @@
   flex-shrink: 0;
 }
 
+
+/* 외부 큐레이션 피드 */
+.status-badge.pending {
+  display: inline-grid;
+  background: rgba(212, 163, 115, 0.12);
+  color: var(--primary-warm);
+}
+
+.status-badge.pending:hover,
+.status-badge.pending:focus-visible {
+  background: rgba(212, 163, 115, 0.22);
+}
+
+/* 두 문구를 같은 칸에 겹쳐 두어 hover 때 폭이 바뀌지 않게 한다 */
+.status-badge-face {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  transition: opacity var(--transition-fast);
+}
+
+.status-badge-face.hover {
+  opacity: 0;
+}
+
+.status-badge.pending:hover .status-badge-face.idle,
+.status-badge.pending:focus-visible .status-badge-face.idle {
+  opacity: 0;
+}
+
+.status-badge.pending:hover .status-badge-face.hover,
+.status-badge.pending:focus-visible .status-badge-face.hover {
+  opacity: 1;
+}
+
+.badge-feed {
+  flex-shrink: 0;
+  font-size: 0.68rem;
+}
+
+.admin-category-tabs {
+  align-items: center;
+}
+
+.admin-tab-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 0.35rem;
+  background: var(--border-cozy);
+}
+
+/* 승인 대기 표시 (탭·사이드바·안내 공용) */
+.pending-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--primary-warm);
+  box-shadow: 0 0 0 2px rgba(212, 163, 115, 0.18);
+  flex-shrink: 0;
+}
+
+.feed-pending-notice {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+  padding: 0.7rem 1rem;
+  border-radius: 10px;
+  background: rgba(212, 163, 115, 0.08);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+/* 플레이리스트 칸을 누르면 곡 목록 미리보기 */
+.playlist-cover-cell.clickable {
+  margin: -0.35rem -0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.playlist-cover-cell.clickable:hover,
+.playlist-cover-cell.clickable:focus-visible {
+  outline: none;
+}
+
+.playlist-cover-cell.clickable:focus-visible {
+  box-shadow: 0 0 0 2px rgba(212, 163, 115, 0.45);
+}
+
+.playlist-cover-cell.clickable:hover .playlist-title-text {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(255, 255, 255, 0.3);
+}
+
+.track-skipped-note {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--primary-warm);
+  white-space: nowrap;
+}
+
+/* 외부 피드: 일괄 처리 */
+.feed-pending-notice .feed-notice-action {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.feed-bulk-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.feed-bulk-count {
+  margin-right: auto;
+  font-size: 0.8rem;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 표 칸 가운데에 sofar 체크박스만 (라벨 없이) */
+.feed-select {
+  justify-content: center;
+}

@@ -514,15 +514,20 @@ export function AdminProvider({ children }) {
     }
   }, []);
 
-  const counts = useMemo(() => ({
-    all: playlists.length,
-    theme: playlists.filter((p) => p.category === 'theme').length,
-    situation: playlists.filter((p) => p.category === 'situation').length,
-    genre: playlists.filter((p) => p.category === 'genre').length,
+  const counts = useMemo(() => {
+    const visible = playlists;
+    return {
+    all: visible.length,
+    theme: visible.filter((p) => p.category === 'theme').length,
+    situation: visible.filter((p) => p.category === 'situation').length,
+    genre: visible.filter((p) => p.category === 'genre').length,
+    feed: visible.filter((p) => p.source === 'curation_feed').length,
+    feed_pending: visible.filter((p) => p.source === 'curation_feed' && !p.is_active).length,
     user_shared: userPlaylists.length,
     users: users.length,
     searchKeywords: searchRankingData.stats?.totalKeywordsCount || 0,
-  }), [playlists, userPlaylists, users, searchRankingData]);
+    };
+  }, [playlists, userPlaylists, users, searchRankingData]);
 
 
   // 사이드바 상태 (서브메뉴 토글 및 접힘 상태 로컬스토리지 동기화)

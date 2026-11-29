@@ -36,6 +36,10 @@ export class CuratedPlaylistDto {
   is_active?: boolean;
   is_system?: boolean;
   tracks?: CuratedTrackDto[];
+  /** 'admin' | 'curation_feed' (외부 큐레이션 피드로 받은 플레이리스트) */
+  source?: string;
+  external_id?: string | null;
+  external_revision?: string | null;
 }
 
 /**
@@ -137,7 +141,7 @@ export class AdminService {
     if (url && headers.apikey) {
       try {
         const response = await fetch(
-          `${url}/rest/v1/curated_playlists?order=display_order.asc,created_at.desc&select=id,category,category_label,title,subtitle,cover,tag,author,display_order,is_active,tracks,created_at,updated_at`,
+          `${url}/rest/v1/curated_playlists?order=display_order.asc,created_at.desc&select=*`,
           { headers },
         );
 

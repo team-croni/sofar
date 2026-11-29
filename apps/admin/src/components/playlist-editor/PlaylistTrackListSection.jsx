@@ -1,6 +1,6 @@
 import React from 'react';
 import { Button } from '../ui';
-import { Link, ClipboardPaste, Music } from 'lucide-react';
+import { Link, ClipboardPaste, Music, Mic2 } from 'lucide-react';
 import { usePlaylistEditor } from './PlaylistEditorContext';
 import TrackSearchBar from './TrackSearchBar';
 import TrackItemCard from './TrackItemCard';
@@ -16,6 +16,7 @@ export default function PlaylistTrackListSection() {
     setIsPickerModalOpen,
     setIsLinkImportModalOpen,
     setIsPasteModalOpen,
+    setIsArtistModalOpen,
   } = usePlaylistEditor();
 
   return (
@@ -38,6 +39,14 @@ export default function PlaylistTrackListSection() {
       <div className="editor-section-header">
         <h3 className="editor-section-title-text">수록곡 목록 ({formData.tracks.length}곡)</h3>
         <div className="editor-header-actions">
+          <Button
+            variant="secondary"
+            size="sm"
+            leadingIcon={<Mic2 size={14} />}
+            onClick={() => setIsArtistModalOpen(true)}
+          >
+            가수로 가져오기
+          </Button>
           <Button
             variant="secondary"
             size="sm"

@@ -1,0 +1,51 @@
+/* ── 관리 화면 섹션 카드 ──
+ * 헤더 아래 선은 카드 양 끝까지 닿는다 (본문 안쪽의 줄 구분선은 여백을 두므로 구별된다).
+ */
+.sofar-section-card {
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--border-cozy);
+  border-radius: 12px;
+  background: var(--bg-card);
+}
+
+.sofar-section-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -16px -18px 14px;
+  padding: 14px 18px 12px;
+  border-bottom: 1px solid var(--border-cozy);
+}
+
+.sofar-section-card-heading {
+  min-width: 0;
+}
+
+.sofar-section-card-title {
+  margin: 0 0 2px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-active);
+  word-break: keep-all;
+}
+
+.sofar-section-card-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  word-break: keep-all;
+}
+
+.sofar-section-card-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.sofar-section-card-body {
+  min-width: 0;
+}
