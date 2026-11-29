@@ -71,6 +71,25 @@ export interface PlayLogEvent {
 }
 
 // 3D/8D/공간음향 등 원곡을 가공한 변형 오디오 영상 판별 패턴
+/** 서버 측 곡 매칭에서 기대 재생시간과 이만큼(초) 넘게 다르면 다른 버전으로 본다 */
+const FEED_MATCH_MAX_DURATION_DELTA_SEC = 15;
+/** 키 없는 YouTube 검색 한 번의 최대 대기 시간 */
+const YOUTUBE_SEARCH_TIMEOUT_MS = 10_000;
+/**
+ * 피드 곡 매칭용 검색 속도 조절. 키 없는 검색은 짧은 시간에 몰리면 YouTube가 빈 결과를 돌려준다.
+ * - 검색은 하나씩, 최소 간격을 두고 보낸다
+ * - 결과가 0건이면 흔한 검색어로 확인해 보고, 그것도 0건이면 막힌 것으로 보고 기다렸다 다시 한다
+ * - 끝까지 막혀 있으면 잠시 피드 검색을 멈춘다 (SearchUnavailableError)
+ */
+const FEED_SEARCH_MIN_INTERVAL_MS = 1_500;
+const FEED_SEARCH_RETRY_DELAYS_MS = [5_000, 20_000, 60_000];
+const FEED_SEARCH_COOLDOWN_MS = 5 * 60_000;
+
+/** YouTube 검색이 막혀 곡을 찾아볼 수 없을 때 (곡이 없다는 뜻이 아니다) */
+export class SearchUnavailableError extends Error {}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 const SPATIAL_AUDIO_PATTERN =
   /(\b(3|4|8|9|16|360)\s*d\b|spatial audio|binaural|dolby atmos|use (ear|head)phones|이어폰\s*(을\s*)?(착용|필수|권장|끼고)|입체\s*음향|공간\s*음향)/;
 
@@ -1964,6 +1983,125 @@ export class ChartService implements OnModuleInit {
     return null;
   }
 
+  private feedSearchChain: Promise<unknown> = Promise.resolve();
+  private feedSearchLastAt = 0;
+  private feedSearchBlockedUntil = 0;
+  private feedCanarySeq = 0;
+
+  /** 피드 검색을 하나씩, 최소 간격을 두고 보낸다 */
+  private pacedFeedSearch(query: string, target: number): Promise<any[]> {
+    const run = this.feedSearchChain.then(async () => {
+      const wait =
+        this.feedSearchLastAt + FEED_SEARCH_MIN_INTERVAL_MS - Date.now();
+      if (wait > 0) await sleep(wait);
+      try {
+        return await this.searchYoutubeKeyless(query, target);
+      } finally {
+        this.feedSearchLastAt = Date.now();
+      }
+    });
+    this.feedSearchChain = run.catch(() => undefined);
+    return run;
+  }
+
+  /**
+   * 피드 곡 매칭용 검색. 0건이면 흔한 검색어로 YouTube가 응답하는지 확인한다.
+   * 응답하면 정말 결과가 없는 것이고, 응답하지 않으면 막힌 것이므로 기다렸다 다시 한다.
+   * 끝까지 막혀 있으면 FEED_SEARCH_COOLDOWN_MS 동안 피드 검색을 멈추고 SearchUnavailableError를 던진다.
+   */
+  private async searchForFeed(query: string, target: number): Promise<any[]> {
+    for (let attempt = 0; ; attempt++) {
+      if (Date.now() < this.feedSearchBlockedUntil)
+        throw new SearchUnavailableError('YouTube search is paused');
+      const results = await this.pacedFeedSearch(query, target);
+      if (results.length > 0) return results;
+
+      // 캐시에 걸리지 않도록 매번 조금씩 다른 흔한 검색어를 쓴다 (빈 결과는 캐시하지 않는다)
+      const canary = await this.pacedFeedSearch(
+        `official audio ${(this.feedCanarySeq++ % 97) + 1}`,
+        0,
+      );
+      if (canary.length > 0) return [];
+
+      const delay = FEED_SEARCH_RETRY_DELAYS_MS[attempt];
+      if (delay === undefined) {
+        this.feedSearchBlockedUntil = Date.now() + FEED_SEARCH_COOLDOWN_MS;
+        this.logger.warn(
+          `[FeedMatch] YouTube search returns nothing; pausing feed searches for ${FEED_SEARCH_COOLDOWN_MS / 60_000} min`,
+        );
+        throw new SearchUnavailableError('YouTube search is unavailable');
+      }
+      this.logger.warn(
+        `[FeedMatch] YouTube search returned nothing for "${query}"; retrying in ${delay / 1000}s`,
+      );
+      await sleep(delay);
+    }
+  }
+
+  /**
+   * 곡 하나를 원곡 영상과 매칭한다 (외부 큐레이션 피드 등 서버에서 받은 곡 목록용).
+   * 1) 저장된 매칭(관리자 수동 매칭 포함) → 2) 검색어로 검색 → 3) 대체 표기(altQuery)로 재검색.
+   * 검색 결과는 재생시간 점수가 반영된 순서를 따르되, 기대 재생시간과
+   * FEED_MATCH_MAX_DURATION_DELTA_SEC 넘게 차이 나는 영상(라이브·편집본 등)은 받지 않는다.
+   * 새로 찾은 매칭은 다른 곳과 같은 저장소(youtube_resolution_cache)에 남긴다.
+   * 검색이 막혀 찾아볼 수 없으면 SearchUnavailableError를 던진다 (null은 "찾아봤지만 없음").
+   */
+  async matchOriginalTrack(input: {
+    searchQuery: string;
+    durationSec?: number;
+    altQuery?: string;
+  }): Promise<{ youtube_video_id: string; durationSec: number } | null> {
+    const query = (input.searchQuery || '').trim();
+    if (!query) return null;
+    const target =
+      input.durationSec && input.durationSec > 0
+        ? Math.round(input.durationSec)
+        : 0;
+
+    const saved = await this.getSongMapping(query);
+    if (saved?.youtube_video_id) {
+      return {
+        youtube_video_id: saved.youtube_video_id,
+        durationSec: saved.durationSec || target,
+      };
+    }
+
+    const pick = (results: any[] | undefined) =>
+      (results || [])
+        .slice(0, 3)
+        .find(
+          (r) =>
+            r?.youtube_video_id &&
+            !(
+              target > 0 &&
+              r.durationSec > 0 &&
+              Math.abs(target - r.durationSec) >
+                FEED_MATCH_MAX_DURATION_DELTA_SEC
+            ),
+        );
+
+    let best = pick(await this.searchForFeed(query, target));
+    const alt = (input.altQuery || '').trim();
+    if (!best && alt && alt.toLowerCase() !== query.toLowerCase()) {
+      best = pick(await this.searchForFeed(alt, target));
+    }
+    if (!best) return null;
+
+    const durationSec = best.durationSec || target;
+    this.youtubeResolutionStore.set(query, {
+      youtube_video_id: best.youtube_video_id,
+      durationSec,
+    });
+    await this.saveDbResolutions([
+      {
+        search_query: query,
+        youtube_video_id: best.youtube_video_id,
+        duration_sec: durationSec,
+      },
+    ]);
+    return { youtube_video_id: best.youtube_video_id, durationSec };
+  }
+
   /**
    * 수동 매칭 저장 / 확정 (searchQuery 및 trackId 기준)
    */
@@ -2090,6 +2228,8 @@ export class ChartService implements OnModuleInit {
       try {
         const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
         const response = await fetch(url, {
+          // 응답이 멈춘 요청 하나가 곡 매칭 전체를 붙잡지 않도록 시간 제한을 둔다
+          signal: AbortSignal.timeout(YOUTUBE_SEARCH_TIMEOUT_MS),
           headers: {
             'User-Agent':
               'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
@@ -2441,89 +2581,6 @@ export class ChartService implements OnModuleInit {
       this.logger.warn(`searchDomestic error: ${err?.message || err}`);
       return [];
     }
-  }
-
-  // 메타데이터 인메모리 스토어 (SearchQuery -> { genre, releaseYear })
-  private genreStore = new Map<
-    string,
-    { genre: string; releaseYear?: number }
-  >();
-
-  // iTunes/Apple Music 메타데이터 API 기반 동적 음원 장르 & 발매년도 선해소 엔진
-  async fetchTrackMetadata(
-    searchQuery: string,
-  ): Promise<{ genre: string; releaseYear?: number }> {
-    const key = searchQuery.trim().toLowerCase();
-    if (this.genreStore.has(key)) {
-      return this.genreStore.get(key)!;
-    }
-
-    try {
-      const url = `https://itunes.apple.com/search?term=${encodeURIComponent(searchQuery)}&media=music&entity=song&limit=1`;
-      const res = await fetch(url, {
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        },
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.resultCount > 0 && json.results[0]) {
-          const item = json.results[0];
-          const rawGenre = item.primaryGenreName || 'Pop';
-          const releaseDate = item.releaseDate;
-          const releaseYear = releaseDate
-            ? new Date(releaseDate).getFullYear()
-            : undefined;
-
-          // 한국어 대표 장르 동적 분류 (Ballad, Dance/K-Pop, Hip-Hop/R&B, Rock/Band, Indie/Folk)
-          let mappedGenre = '발라드';
-          const lowerG = rawGenre.toLowerCase();
-
-          if (
-            lowerG.includes('dance') ||
-            lowerG.includes('k-pop') ||
-            lowerG.includes('pop')
-          ) {
-            mappedGenre = '댄스/K-POP';
-          } else if (
-            lowerG.includes('hip-hop') ||
-            lowerG.includes('hip hop') ||
-            lowerG.includes('rap') ||
-            lowerG.includes('r&b') ||
-            lowerG.includes('soul')
-          ) {
-            mappedGenre = '힙합/R&B';
-          } else if (
-            lowerG.includes('rock') ||
-            lowerG.includes('metal') ||
-            lowerG.includes('alternative')
-          ) {
-            mappedGenre = '록/밴드';
-          } else if (
-            lowerG.includes('indie') ||
-            lowerG.includes('folk') ||
-            lowerG.includes('singer')
-          ) {
-            mappedGenre = '인디/포크';
-          } else if (lowerG.includes('ballad') || lowerG.includes('vocal')) {
-            mappedGenre = '발라드';
-          }
-
-          const meta = { genre: mappedGenre, releaseYear };
-          this.genreStore.set(key, meta);
-          return meta;
-        }
-      }
-    } catch (e: any) {
-      this.logger.warn(
-        `[Metadata] Failed to fetch iTunes metadata for "${searchQuery}": ${e?.message}`,
-      );
-    }
-
-    const defaultMeta = { genre: '발라드' };
-    this.genreStore.set(key, defaultMeta);
-    return defaultMeta;
   }
 
   // Bugs 실시간 장르별 차트 수집 스크래퍼 (nb: 발라드, ndp: 댄스/팝, nrh: 랩/힙합, nrs: 알앤비/소울, nkrock: 락/메탈, nindie: 인디, nfa: 포크/어쿠스틱, nost: OST)

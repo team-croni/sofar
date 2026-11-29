@@ -1,0 +1,552 @@
+/* ── 자동화 설정 ──
+ * 한글이 단어 중간에서 끊기지 않게(keep-all), 버튼·배지·칩은 한 줄을 지키고(nowrap),
+ * 긴 이름은 줄바꿈 대신 말줄임(…)으로 자른다. 좁은 화면에서는 줄 단위로 내려간다.
+ */
+.auto-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 880px;
+  padding-bottom: 40px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.auto-page button,
+.auto-page .sofar-checkbox-label {
+  white-space: nowrap;
+}
+
+.auto-loading {
+  display: flex;
+  justify-content: center;
+  padding: 80px 0;
+  color: var(--text-secondary);
+}
+
+.auto-spin {
+  animation: auto-spin 0.9s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes auto-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.auto-muted {
+  color: var(--text-muted);
+}
+
+.auto-ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auto-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-cozy);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.auto-notice.error {
+  border-color: rgba(229, 115, 115, 0.35);
+  color: var(--error);
+}
+
+/* 맨 위 상태 줄 */
+/* 맨 위 상태 카드 (다른 페이지의 KPI 카드와 같은 방식) */
+.auto-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.sofar-section-card.is-off .auto-sub {
+  opacity: 0.55;
+}
+
+/* 하위 영역(후보, 최근 요청): 설정 줄과 같은 선 하나로만 나눈다 */
+.auto-sub {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-cozy);
+}
+
+.auto-actionbar + .auto-sub {
+  margin-top: 20px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.auto-subhead {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.auto-count {
+  font-weight: 500;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.auto-empty {
+  margin: 0;
+  padding: 8px 0 2px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 태그 고르기 */
+.auto-tag-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auto-tag-group {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+
+.auto-tag-type {
+  padding-top: 5px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.auto-tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.auto-chip {
+  padding: 4px 11px;
+  border: 1px solid var(--border-cozy);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.auto-chip.is-weak {
+  color: var(--text-muted);
+  border-style: dashed;
+}
+
+.auto-chip:hover:not(:disabled) {
+  border-color: rgba(212, 163, 115, 0.45);
+  color: var(--text-primary);
+}
+
+.auto-chip.is-selected {
+  border-color: rgba(212, 163, 115, 0.6);
+  border-style: solid;
+  background: rgba(212, 163, 115, 0.15);
+  color: var(--primary-warm);
+}
+
+.auto-chip:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.auto-chip:focus-visible,
+.auto-link:focus-visible {
+  outline: 2px solid var(--primary-warm);
+  outline-offset: 2px;
+}
+
+/* 고른 것 + 버튼 */
+.auto-actionbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.auto-actionbar.has-pick {
+  background: rgba(212, 163, 115, 0.07);
+}
+
+.auto-selection {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: 1 1 200px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.auto-selection strong {
+  font-weight: 600;
+}
+
+.auto-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+.auto-status-text {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.auto-status-text.ready {
+  color: var(--primary-warm);
+}
+
+.auto-status-text.warn {
+  color: var(--error);
+}
+
+/* 목록 줄 (최근 요청, 후보) */
+.auto-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.auto-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-cozy);
+  font-size: 12.5px;
+}
+
+.auto-row:last-child {
+  border-bottom: 0;
+}
+
+.auto-row-main {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-primary);
+}
+
+.auto-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--border-cozy);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.auto-pill.is-claimed,
+.auto-pill.is-done {
+  border-color: rgba(212, 163, 115, 0.35);
+  color: var(--success);
+}
+
+.auto-pill.is-failed {
+  border-color: rgba(229, 115, 115, 0.35);
+  color: var(--error);
+}
+
+.auto-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--success);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.auto-link:hover {
+  text-decoration: underline;
+}
+
+/* 자동 발행 */
+/* 최근 요청 표 (관리 화면 표의 간단한 버전) */
+.auto-table-wrap {
+  border: 1px solid var(--border-cozy);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.auto-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12.5px;
+}
+
+.auto-table col.col-status {
+  width: 108px;
+}
+
+.auto-table col.col-result {
+  width: 40%;
+}
+
+.auto-table th {
+  padding: 8px 12px;
+  background: rgba(0, 0, 0, 0.3);
+  border-bottom: 1px solid var(--border-cozy);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.auto-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border-cozy);
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.auto-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.auto-table .center {
+  text-align: center;
+}
+
+.auto-table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.auto-cell-sub {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.auto-cell-strong {
+  display: block;
+  color: var(--text-primary);
+}
+
+.auto-cell-error {
+  display: block;
+  color: var(--error);
+}
+
+.auto-more {
+  display: block;
+  margin: 16px auto 0;
+  padding: 4px 10px;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.auto-more:hover {
+  color: var(--text-primary);
+}
+
+/* 자동 발행 후보 표 */
+.auto-candidates col.col-order {
+  width: 52px;
+}
+
+.auto-candidates col.col-title {
+  width: 42%;
+}
+
+.auto-candidates col.col-actions {
+  width: 124px;
+}
+
+.auto-candidates .col-order {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.auto-candidates th.col-actions {
+  text-align: right;
+}
+
+.auto-candidates td {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+
+/* 입력칸·버튼이 들어간 칸은 말줄임 대신 그대로 보이게 */
+.auto-candidates td:nth-child(3),
+.auto-candidates td.col-actions {
+  overflow: visible;
+}
+
+.auto-cell-sub.ready {
+  color: var(--primary-warm);
+}
+
+.auto-icon-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+/* 설정 목록: 한 줄에 설정 하나 (이름·설명 왼쪽, 컨트롤 오른쪽) */
+.auto-settings {
+  display: flex;
+  flex-direction: column;
+  margin-top: -10px;
+}
+
+/* 설정 줄 다음 하위 영역: 마지막 설정 줄 아래에 선 하나 */
+.auto-settings + .auto-sub {
+  margin-top: 0;
+}
+
+.auto-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-cozy);
+}
+
+.auto-setting:last-child {
+  border-bottom: 0;
+}
+
+.auto-setting.is-disabled {
+  opacity: 0.5;
+}
+
+.auto-setting-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.auto-setting-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.auto-setting-hint {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.auto-setting-control {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.auto-num {
+  width: 76px;
+}
+
+.auto-num .sofar-input-field {
+  text-align: center;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* 숫자 칸의 올림·내림 버튼은 숨긴다 (자리를 차지해 숫자가 한쪽으로 쏠려 보임). 키보드 ↑↓는 그대로 */
+.auto-num .sofar-input-field::-webkit-outer-spin-button,
+.auto-num .sofar-input-field::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  .auto-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+
+@media (max-width: 560px) {
+  .auto-tag-group {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .auto-tag-type {
+    padding-top: 0;
+  }
+
+  .auto-actions {
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .auto-actions > * {
+    flex: 1;
+  }
+
+  /* 좁은 화면: 순서 칸은 빼고(열 정의째) 컨셉에 자리를 준다 */
+  .auto-candidates col.col-order,
+  .auto-candidates .col-order {
+    display: none;
+  }
+
+  .auto-candidates col.col-title {
+    width: 44%;
+  }
+
+  .auto-candidates col.col-actions {
+    width: 40px;
+  }
+
+  /* 좁은 화면: 위·아래 버튼은 숨기고 빼기만 */
+  .auto-candidates .auto-icon-actions > :not(:last-child) {
+    display: none;
+  }
+
+  .auto-table col.col-result {
+    width: 36%;
+  }
+}

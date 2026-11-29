@@ -11,7 +11,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
-import { Button, KpiCard } from '../components/ui';
+import { Button, KpiCard, SectionCard } from '../components/ui';
 import { useAdmin } from '../context/AdminContext';
 import { useToast } from '../context/ToastContext';
 import './RecommendationPage.css';
@@ -402,14 +402,14 @@ export default function RecommendationPage() {
               />
             </div>
 
-            <section className="rec-card">
-              <div className="rec-card-head">
-                <h3>버전별 성과 (A/B)</h3>
-                <p>
-                  비율 아래 범위는 95% 신뢰구간입니다. 노출이 {num(MIN_SAMPLE)}회 미만이면 차이를 판단하기 이릅니다.
-                  새 방문자(인기 위주)는 이번 업데이트부터 따로 집계되며, 그 전 기록의 v1에는 새 방문자가 섞여 있습니다.
-                </p>
-              </div>
+            <SectionCard
+              title="버전별 성과 (A/B)"
+              description={
+                <>
+                  비율 아래 범위는 95% 신뢰구간입니다. 노출이 {num(MIN_SAMPLE)}회 미만이면 차이를 판단하기 이릅니다. 새 방문자(인기 위주)는 이번 업데이트부터 따로 집계되며, 그 전 기록의 v1에는 새 방문자가 섞여 있습니다.
+                </>
+              }
+            >
               <div className="rec-table-wrap">
                 <table className="rec-table">
                   <thead>
@@ -418,10 +418,10 @@ export default function RecommendationPage() {
                       <th className="num">사람</th>
                       <th className="num">노출</th>
                       <th className="num">클릭</th>
-                      <th>클릭률</th>
+                      <th className="num">클릭률</th>
                       <th className="num">30초 감상</th>
-                      <th>감상률</th>
-                      <th>판단</th>
+                      <th className="num">감상률</th>
+                      <th className="num">판단</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -443,14 +443,14 @@ export default function RecommendationPage() {
                           <td className="num">{num(v.viewers)}</td>
                           <td className="num">{num(v.impressions)}</td>
                           <td className="num">{num(v.clicks)}</td>
-                          <td>
+                          <td className="num">
                             <RateCell successes={v.clicks} total={v.impressions} />
                           </td>
                           <td className="num">{num(v.good_plays)}</td>
-                          <td>
+                          <td className="num">
                             <RateCell successes={v.good_plays} total={v.impressions} />
                           </td>
-                          <td>
+                          <td className="num">
                             {v.impressions < MIN_SAMPLE ? (
                               <span className="rec-pill warn">표본 부족</span>
                             ) : (
@@ -463,22 +463,28 @@ export default function RecommendationPage() {
                   </tbody>
                 </table>
               </div>
-            </section>
+            </SectionCard>
 
-            <section className="rec-card">
-              <div className="rec-card-head">
-                <h3>일별 30초 이상 감상률</h3>
-                <p>노출된 곡 중 눌러서 30초 이상 들은 비율입니다. 노출이 없는 날은 선이 끊깁니다.</p>
-              </div>
+            <SectionCard
+              title="일별 30초 이상 감상률"
+              description={
+                <>
+                  노출된 곡 중 눌러서 30초 이상 들은 비율입니다. 노출이 없는 날은 선이 끊깁니다.
+                </>
+              }
+            >
               <DailyRateChart daily={data?.daily || []} />
-            </section>
+            </SectionCard>
 
             <div className="rec-two-col">
-              <section className="rec-card">
-                <div className="rec-card-head">
-                  <h3>후보 출처(팔)별 성과</h3>
-                  <p>밴딧은 보상률이 높은 팔에 자리를 더 줍니다. 비중은 최근 7일 서버가 내보낸 곡 기준입니다.</p>
-                </div>
+              <SectionCard
+                title="후보 출처(팔)별 성과"
+                description={
+                  <>
+                    밴딧은 보상률이 높은 팔에 자리를 더 줍니다. 비중은 최근 7일 서버가 내보낸 곡 기준입니다.
+                  </>
+                }
+              >
                 <div className="rec-table-wrap">
                   <table className="rec-table">
                     <thead>
@@ -486,7 +492,7 @@ export default function RecommendationPage() {
                         <th>팔</th>
                         <th className="num">노출</th>
                         <th className="num">보상</th>
-                        <th>보상률</th>
+                        <th className="num">보상률</th>
                         <th>최근 7일 비중</th>
                       </tr>
                     </thead>
@@ -499,7 +505,7 @@ export default function RecommendationPage() {
                             <td>{ARM_LABELS[arm]}</td>
                             <td className="num">{num(row.impressions)}</td>
                             <td className="num">{num(row.rewards)}</td>
-                            <td>
+                            <td className="num">
                               <RateCell successes={row.rewards} total={row.impressions} />
                             </td>
                             <td>
@@ -516,13 +522,16 @@ export default function RecommendationPage() {
                     </tbody>
                   </table>
                 </div>
-              </section>
+              </SectionCard>
 
-              <section className="rec-card">
-                <div className="rec-card-head">
-                  <h3>가중치 학습</h3>
-                  <p>하루 한 번 자동으로 학습하며, 기존보다 확실히 좋을 때만 새 가중치를 켭니다.</p>
-                </div>
+              <SectionCard
+                title="가중치 학습"
+                description={
+                  <>
+                    하루 한 번 자동으로 학습하며, 기존보다 확실히 좋을 때만 새 가중치를 켭니다.
+                  </>
+                }
+              >
                 <div className="rec-model">
                   <Progress label="최근 30일 학습 노출" value={training.samples} max={LTR_MIN_SAMPLES} />
                   <Progress label="그중 30초 이상 감상" value={training.positives} max={LTR_MIN_POSITIVES} />
@@ -594,7 +603,7 @@ export default function RecommendationPage() {
                     지금 다시 계산
                   </Button>
                 </div>
-              </section>
+              </SectionCard>
             </div>
           </>
         )}
