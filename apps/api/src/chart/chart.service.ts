@@ -33,6 +33,8 @@ export interface CategoryPlaylist {
   author: string;
   trackCount: number;
   tracks: ChartTrack[];
+  /** 관리자가 정한 Now Playing 테마 (배경·효과). 없으면 기본 화면 */
+  now_playing_theme?: Record<string, unknown> | null;
 }
 
 export interface MismatchLogItem {
@@ -329,6 +331,47 @@ export class ChartService implements OnModuleInit {
   }
 
   /**
+   * 게시된 curated_playlists 행을 읽는다. now_playing_theme 열이 아직 없는 DB(마이그레이션 전)에서도
+   * 목록이 비지 않도록, 그 열 때문에 실패하면 열을 빼고 한 번 더 읽는다.
+   */
+  private async fetchCuratedRows(
+    filter: string,
+  ): Promise<Array<Record<string, unknown>> | null> {
+    const { url, key } = this.getSupabaseConfig();
+    const base =
+      'id,category,category_label,title,subtitle,cover,tag,author,tracks';
+    const headers = {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      Accept: 'application/json',
+    };
+    for (const select of [`${base},now_playing_theme`, base]) {
+      const response = await fetch(
+        `${url}/rest/v1/curated_playlists?${filter}&order=display_order.asc&select=${select}`,
+        { headers },
+      );
+      if (response.ok)
+        return (await response.json()) as Array<Record<string, unknown>>;
+      const text = await response.text().catch(() => '');
+      if (!(response.status === 400 && text.includes('now_playing_theme'))) {
+        this.logger.warn(
+          `[Curation] Curated playlist fetch failed: HTTP ${response.status}`,
+        );
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /** 행의 Now Playing 테마 (객체일 때만) */
+  private static themeOf(row: Record<string, unknown>) {
+    const theme = row.now_playing_theme;
+    return theme && typeof theme === 'object' && !Array.isArray(theme)
+      ? (theme as Record<string, unknown>)
+      : null;
+  }
+
+  /**
    * 수익화 이후(또는 후보 API가 비활성인 경우)에는 이 테이블의 관리자 확정본만
    * 읽는다. 외부 음악 카탈로그/플레이리스트 호출은 전혀 하지 않는다.
    */
@@ -337,23 +380,8 @@ export class ChartService implements OnModuleInit {
     if (!url || !key) return [];
 
     try {
-      const response = await fetch(
-        `${url}/rest/v1/curated_playlists?is_active=eq.true&order=display_order.asc&select=id,category,category_label,title,subtitle,cover,tag,author,tracks`,
-        {
-          headers: {
-            apikey: key,
-            Authorization: `Bearer ${key}`,
-            Accept: 'application/json',
-          },
-        },
-      );
-      if (!response.ok) {
-        this.logger.warn(
-          `[Curation] Approved playlist fetch failed: HTTP ${response.status}`,
-        );
-        return [];
-      }
-      const rows = (await response.json()) as Array<Record<string, unknown>>;
+      const rows = await this.fetchCuratedRows('is_active=eq.true');
+      if (!rows) return [];
       return rows.map((row) => {
         const tracks = Array.isArray(row.tracks)
           ? (row.tracks as ChartTrack[])
@@ -369,6 +397,7 @@ export class ChartService implements OnModuleInit {
           author: String(row.author || 'sofar'),
           trackCount: tracks.length,
           tracks,
+          now_playing_theme: ChartService.themeOf(row),
         };
       });
     } catch (error: any) {
@@ -2486,7 +2515,10 @@ export class ChartService implements OnModuleInit {
       .replace(/\s*\([^)]*\)/g, '')
       .replace(/\s*\[[^\]]*\]/g, '')
       .trim();
-    const cacheKey = (cleanQ || query).toLowerCase().replace(/\s+/g, ' ').trim();
+    const cacheKey = (cleanQ || query)
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
 
     const cached = this.domesticSearchCache.get(cacheKey);
     if (cached && Date.now() - cached.at < this.DOMESTIC_SEARCH_CACHE_TTL_MS) {
@@ -3021,23 +3053,10 @@ export class ChartService implements OnModuleInit {
     if (!url || !key) return [];
 
     try {
-      const response = await fetch(
-        `${url}/rest/v1/curated_playlists?is_active=eq.true&category=eq.${category}&order=display_order.asc&select=id,category,category_label,title,subtitle,cover,tag,author,tracks`,
-        {
-          headers: {
-            apikey: key,
-            Authorization: `Bearer ${key}`,
-            Accept: 'application/json',
-          },
-        },
+      const rows = await this.fetchCuratedRows(
+        `is_active=eq.true&category=eq.${encodeURIComponent(category)}`,
       );
-      if (!response.ok) {
-        this.logger.warn(
-          `[Curation] DB playlist fetch (${category}) failed: HTTP ${response.status}`,
-        );
-        return [];
-      }
-      const rows = (await response.json()) as Array<Record<string, unknown>>;
+      if (!rows) return [];
       return rows.map((row) => {
         const tracks = Array.isArray(row.tracks)
           ? (row.tracks as ChartTrack[])
@@ -3053,6 +3072,7 @@ export class ChartService implements OnModuleInit {
           author: String(row.author || 'sofar'),
           trackCount: tracks.length,
           tracks,
+          now_playing_theme: ChartService.themeOf(row),
         };
       });
     } catch (error: any) {

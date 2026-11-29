@@ -1,9 +1,14 @@
 import React from 'react';
+import { ListMusic } from 'lucide-react';
 import { Input, Select, Checkbox } from '../ui';
+import { ImageSearchPicker, PLAYLIST_COVER_PRESETS, COVER_SEARCH_KEYWORDS } from '@sofar/ui';
 import { usePlaylistEditor } from './PlaylistEditorContext';
 
 export default function PlaylistBasicInfoForm() {
   const { formData, isUserType, handleChange } = usePlaylistEditor();
+  // 고른 커버가 없으면 첫 곡 앨범 이미지로 미리 보여 준다
+  const firstArtwork = (formData.tracks || []).map((t) => t.artwork || t.thumbnail).find(Boolean) || '';
+  const coverPreview = formData.cover || firstArtwork;
 
   return (
     <div className="editor-section">
@@ -42,24 +47,34 @@ export default function PlaylistBasicInfoForm() {
         onChange={(e) => handleChange('category_label', e.target.value)}
       />
 
-      <Input
-        label="커버 이미지 URL"
-        placeholder="https://images.unsplash.com/..."
-        value={formData.cover}
-        onChange={(e) => handleChange('cover', e.target.value)}
-      />
-
-      {formData.cover && (
-        <div className="cover-preview-wrapper">
-          <img
-            src={formData.cover}
-            alt="미리보기"
-            className="cover-preview-img"
-            onError={(e) => { e.target.style.display = 'none'; }}
-          />
-          <span className="cover-preview-caption">커버 이미지 미리보기</span>
+      <div className="editor-field">
+        <div className="editor-field-head">
+          <span className="editor-field-label">커버 이미지 (앨범)</span>
+          <span className="editor-field-desc">
+            {isUserType ? '선택하지 않으면 담긴 곡 4개의 앨범으로 자동 구성됩니다.' : '선택하지 않으면 첫 곡의 앨범 이미지를 씁니다.'}
+          </span>
         </div>
-      )}
+        <div className="editor-cover-row">
+          <div className="editor-cover-thumb">
+            {coverPreview ? (
+              <img src={coverPreview} alt="" onError={(e) => { e.target.style.visibility = 'hidden'; }} />
+            ) : (
+              <ListMusic size={20} />
+            )}
+            {!formData.cover && coverPreview && <span className="editor-cover-auto">자동</span>}
+          </div>
+          <div className="editor-cover-picker">
+            <ImageSearchPicker
+              value={formData.cover}
+              onChange={(url) => handleChange('cover', url)}
+              presets={PLAYLIST_COVER_PRESETS}
+              keywords={COVER_SEARCH_KEYWORDS}
+              aspect="square"
+              emptyLabel="자동"
+            />
+          </div>
+        </div>
+      </div>
 
       <Input
         label="대표 태그"

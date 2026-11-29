@@ -10,12 +10,14 @@ import PasteTracksModal from './PasteTracksModal';
 import LinkImportModal from './LinkImportModal';
 import TrackDetailModal from './TrackDetailModal';
 import ArtistImportModal from './ArtistImportModal';
+import NowPlayingThemeSection from './NowPlayingThemeSection';
 
 export default function PlaylistEditorContent() {
   const {
     isLoading,
     isNew,
     isUserType,
+    isSystem,
     formData,
     handleSubmit,
   } = usePlaylistEditor();
@@ -39,7 +41,11 @@ export default function PlaylistEditorContent() {
 
           <form onSubmit={handleSubmit} className="editor-container">
             <div className="editor-grid">
-              <PlaylistBasicInfoForm />
+              <div className="editor-column">
+                <PlaylistBasicInfoForm />
+                {/* 시스템 장르 큐레이션은 실시간 차트라 저장하지 않으므로 꾸미기도 없다 */}
+                {!isSystem && <NowPlayingThemeSection />}
+              </div>
               <PlaylistTrackListSection />
             </div>
           </form>

@@ -3,6 +3,7 @@ import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAdmin } from '../../context/AdminContext';
 import { useToast } from '../../context/ToastContext';
+import { normalizeTheme, hasCustomTheme } from '@sofar/ui';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
@@ -41,7 +42,10 @@ export function PlaylistEditorProvider({ children }) {
     author: 'sofar',
     is_active: true,
     tracks: [],
+    now_playing_theme: normalizeTheme(null),
   });
+  // 불러온 플레이리스트에 테마가 있었는지 (기본으로 되돌린 경우에도 저장해서 지우기 위함)
+  const [hadSavedTheme, setHadSavedTheme] = useState(false);
 
   // 줄글 일괄 붙여넣기 모달 상태
   const [isPasteModalOpen, setIsPasteModalOpen] = useState(false);
@@ -133,7 +137,9 @@ export function PlaylistEditorProvider({ children }) {
         author: data.author || (data.user_id ? `유저 (${data.user_id.substring(0, 8)})` : '공유 사용자'),
         is_active: data.is_active !== undefined ? data.is_active : (data.is_public !== undefined ? data.is_public : true),
         tracks: normalizedTracks,
+        now_playing_theme: normalizeTheme(data.now_playing_theme),
       });
+      setHadSavedTheme(Boolean(data.now_playing_theme && typeof data.now_playing_theme === 'object'));
     }
   }, [fetchedPlaylistDetail, isUserType]);
 
@@ -1005,8 +1011,14 @@ export function PlaylistEditorProvider({ children }) {
         ? formData.tags.trim()
         : (Array.isArray(formData.tags) ? formData.tags.join(', ') : '');
 
+      // 테마는 꾸몄거나 원래 있던 것을 지울 때만 보낸다 (기본 테마면 null로 지움)
+      const themePatch =
+        hasCustomTheme(formData.now_playing_theme) || hadSavedTheme
+          ? { now_playing_theme: hasCustomTheme(formData.now_playing_theme) ? normalizeTheme(formData.now_playing_theme) : null }
+          : {};
+
       const payload = isUserType
-        ? { title: formData.title, cover_url: formData.cover, is_public: formData.is_active, tracks: validTracks }
+        ? { title: formData.title, cover_url: formData.cover, is_public: formData.is_active, tracks: validTracks, ...themePatch }
         : {
             title: formData.title,
             subtitle: formData.subtitle || '',
@@ -1017,6 +1029,7 @@ export function PlaylistEditorProvider({ children }) {
             author: formData.author || 'sofar',
             is_active: formData.is_active,
             tracks: validTracks,
+            ...themePatch,
           };
 
       const res = await fetch(url, {
