@@ -52,6 +52,9 @@ export function PlaylistEditorProvider({ children }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
+  // 가수로 곡 가져오기 모달 상태
+  const [isArtistModalOpen, setIsArtistModalOpen] = useState(false);
+
   // 유튜브/URL 가져오기 모달 상태
   const [isLinkImportModalOpen, setIsLinkImportModalOpen] = useState(false);
   const [linkImportText, setLinkImportText] = useState('');
@@ -1087,6 +1090,12 @@ export function PlaylistEditorProvider({ children }) {
     setPasteMode,
     parsedPastedTracks,
     handleApplyPaste,
+    // Artist import modal
+    adminKey,
+    setFormData,
+    isArtistModalOpen,
+    setIsArtistModalOpen,
+    checkIsDuplicateTrack,
     // Link import modal
     isLinkImportModalOpen,
     setIsLinkImportModalOpen,

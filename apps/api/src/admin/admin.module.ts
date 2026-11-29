@@ -3,11 +3,13 @@ import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { ChartModule } from '../chart/chart.module';
 import { SearchModule } from '../search/search.module';
+import { ArtistPlaylistController } from './artist-playlist.controller';
+import { ArtistPlaylistService } from './artist-playlist.service';
 
 @Module({
   imports: [ChartModule, SearchModule],
-  controllers: [AdminController],
-  providers: [AdminService],
+  controllers: [AdminController, ArtistPlaylistController],
+  providers: [AdminService, ArtistPlaylistService],
   exports: [AdminService],
 })
 export class AdminModule {}

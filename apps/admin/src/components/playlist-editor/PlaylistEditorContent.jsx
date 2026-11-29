@@ -9,6 +9,7 @@ import PlaylistTrackListSection from './PlaylistTrackListSection';
 import PasteTracksModal from './PasteTracksModal';
 import LinkImportModal from './LinkImportModal';
 import TrackDetailModal from './TrackDetailModal';
+import ArtistImportModal from './ArtistImportModal';
 
 export default function PlaylistEditorContent() {
   const {
@@ -48,6 +49,7 @@ export default function PlaylistEditorContent() {
       <PasteTracksModal />
       <LinkImportModal />
       <TrackDetailModal />
+      <ArtistImportModal />
     </AdminLayout>
   );
 }
