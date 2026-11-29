@@ -237,7 +237,6 @@
   padding: 14px 14px 8px;
   border-radius: 12px;
   background: rgba(212, 163, 115, 0.06);
-  border: 1px solid rgba(212, 163, 115, 0.18);
 }
 
 .ptm-skipped-head {
@@ -254,8 +253,8 @@
 
 .ptm-skipped-head h5 {
   margin: 0 0 2px;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 0.75rem;
+  font-weight: 400;
   color: var(--text-active);
 }
 
@@ -268,7 +267,7 @@
 
 .ptm-skipped-row {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   padding: 8px 0;
@@ -280,12 +279,12 @@
 }
 
 .ptm-skipped-row .ptm-title {
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 
 .ptm-reason {
   font-size: 11px;
-  color: var(--primary-warm);
+  color: var(--error);
   white-space: nowrap;
 }
 

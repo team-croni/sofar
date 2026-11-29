@@ -1334,11 +1334,11 @@
 
 /* 승인 대기 표시 (탭·사이드바·안내 공용) */
 .pending-dot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: var(--primary-warm);
-  box-shadow: 0 0 0 3px rgba(212, 163, 115, 0.18);
+  box-shadow: 0 0 0 2px rgba(212, 163, 115, 0.18);
   flex-shrink: 0;
 }
 
@@ -1366,7 +1366,6 @@
 
 .playlist-cover-cell.clickable:hover,
 .playlist-cover-cell.clickable:focus-visible {
-  background: rgba(255, 255, 255, 0.04);
   outline: none;
 }
 
@@ -1386,4 +1385,30 @@
   font-size: 10.5px;
   color: var(--primary-warm);
   white-space: nowrap;
+}
+
+/* 외부 피드: 일괄 처리 */
+.feed-pending-notice .feed-notice-action {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.feed-bulk-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.feed-bulk-count {
+  margin-right: auto;
+  font-size: 0.8rem;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 표 칸 가운데에 sofar 체크박스만 (라벨 없이) */
+.feed-select {
+  justify-content: center;
 }
