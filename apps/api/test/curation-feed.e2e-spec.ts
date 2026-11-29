@@ -111,7 +111,7 @@ describe('Curation feed (e2e)', () => {
       .expect({ error: 'unauthorized' });
   });
 
-  it('POST /playlists: 100kb가 넘는 묶음도 rawBody로 서명을 검증하고 처리한다', async () => {
+  it('POST /playlists: 100kb가 넘는 묶음도 rawBody로 서명을 검증하고 202로 받는다', async () => {
     const body = JSON.stringify(bigPayload());
     expect(body.length).toBeGreaterThan(100 * 1024);
     const res = await request(app.getHttpServer())
@@ -123,9 +123,22 @@ describe('Curation feed (e2e)', () => {
         crypto.createHash('sha256').update(body).digest('hex'),
       )
       .send(body)
-      .expect(200);
-    expect(res.body.accepted).toHaveLength(30);
-    expect(res.body.rejected).toEqual([]);
+      .expect(202);
+    // 명세 v2: 받으면 바로 202로 답하고 백그라운드에서 처리한다
+    expect(res.body).toEqual({ status: 'queued', queued: 30 });
+
+    // 같은 Idempotency-Key로 다시 보내면 중복으로 처리하지 않는다
+    const again = await request(app.getHttpServer())
+      .post('/api/integrations/curation-feed/playlists')
+      .set(signed(body))
+      .set('Content-Type', 'application/json')
+      .set(
+        'Idempotency-Key',
+        crypto.createHash('sha256').update(body).digest('hex'),
+      )
+      .send(body)
+      .expect(202);
+    expect(again.body.status).toBe('duplicate');
   });
 
   it('POST /playlists: 서명 후 body가 바뀌면 401', async () => {

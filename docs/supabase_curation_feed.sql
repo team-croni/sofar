@@ -48,3 +48,59 @@ CREATE TABLE IF NOT EXISTS public.curation_feed_settings (
 
 -- API 서버의 service role만 읽고 쓴다. 공개 클라이언트에는 권한을 주지 않는다.
 ALTER TABLE public.curation_feed_settings ENABLE ROW LEVEL SECURITY;
+
+-- 3) 발신자가 보내는 카테고리별 상태 목록 (2026-11-27 추가)
+--    자동화 설정의 카테고리 목록에 "만들 수 있음 · N곡" 같은 상태를 보여 주는 데 쓴다.
+-- 단일 행: 발신자가 전송할 때마다 통째로 바꾼다
+CREATE TABLE IF NOT EXISTS public.curation_feed_catalog (
+  id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+  entries JSONB NOT NULL DEFAULT '[]'::jsonb,       -- [{ key, title, category, support, sendableTracks, ready, reason, supported }]
+  basis JSONB NOT NULL DEFAULT '{}'::jsonb,         -- 발신자가 평가에 쓴 기준 (trackCount, minTracks …)
+  generated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  received_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT curation_feed_catalog_entries_array CHECK (jsonb_typeof(entries) = 'array')
+);
+
+ALTER TABLE public.curation_feed_catalog ENABLE ROW LEVEL SECURITY;
+
+-- 4) 정리 (2026-11-27): 잠시 쓰다 뺀 "추천 조합 모두 받기"·"거절" 열을 지운다. 열이 없으면 아무 일도 하지 않는다.
+ALTER TABLE public.curation_feed_settings DROP COLUMN IF EXISTS auto_categories;
+ALTER TABLE public.curated_playlists DROP COLUMN IF EXISTS external_dismissed_at;
+
+-- 5) 바로 만들기 요청 + 자동 발행 설정 (2026-11-27 추가)
+--    · 관리자가 태그(또는 조합)를 골라 "만들기"를 누르면 요청이 쌓이고, 피드 발신자가 1분 안팎으로 가져가
+--      새 플레이리스트 한 편을 만들어 보낸다 (승인 대기로 들어온다).
+--    · 자동 발행: 매일 정해진 시각에 발신자가 후보(categories) 중에서 골라 새 플레이리스트를 만든다.
+ALTER TABLE public.curation_feed_settings
+  ADD COLUMN IF NOT EXISTS publish_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.curation_feed_settings
+  ADD COLUMN IF NOT EXISTS publish_per_day INTEGER NOT NULL DEFAULT 2;
+ALTER TABLE public.curation_feed_settings
+  ADD COLUMN IF NOT EXISTS publish_explore BOOLEAN NOT NULL DEFAULT TRUE;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'curation_feed_settings_publish_per_day_range'
+  ) THEN
+    ALTER TABLE public.curation_feed_settings
+      ADD CONSTRAINT curation_feed_settings_publish_per_day_range CHECK (publish_per_day BETWEEN 1 AND 10);
+  END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS public.curation_feed_requests (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  category_key TEXT NOT NULL,                                               -- 태그 하나 또는 조합 (genre:hiphop+era:2000s)
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'claimed', 'done', 'failed')),            -- 대기 → 발신자가 가져감 → 완료/실패
+  playlist_id TEXT,                                                         -- 완료되면 만들어진 curated_playlists.id
+  reason TEXT,                                                              -- 실패·미룸 이유
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  claimed_at TIMESTAMPTZ,
+  finished_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS curation_feed_requests_status_idx
+  ON public.curation_feed_requests (status, created_at);
+
+ALTER TABLE public.curation_feed_requests ENABLE ROW LEVEL SECURITY;
