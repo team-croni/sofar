@@ -1058,8 +1058,9 @@ export function PlaylistEditorProvider({ children }) {
       if (adminKey) {
         try {
           await Promise.all([
-            fetchPlaylists(adminKey),
-            fetchUserPlaylists(adminKey),
+            // 목록 화면이 로딩으로 바뀌지 않게 뒤에서 갱신한다
+            fetchPlaylists(adminKey, true),
+            fetchUserPlaylists(adminKey, true),
             fetchDashboardInsights(adminKey),
           ]);
         } catch (_) {}

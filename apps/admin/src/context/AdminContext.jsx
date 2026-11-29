@@ -51,6 +51,7 @@ export function AdminProvider({ children }) {
   const [isInsightsLoading, setIsInsightsLoading] = useState(false);
   const [isSearchRankingLoading, setIsSearchRankingLoading] = useState(false);
   const [isFetched, setIsFetched] = useState(false);
+  const [isUserFetched, setIsUserFetched] = useState(false);
 
 
   const fetchPlaylists = async (key = adminKey, silent = false) => {
@@ -91,6 +92,7 @@ export function AdminProvider({ children }) {
       console.error('Failed to fetch user playlists:', err);
     } finally {
       if (!silent) setIsUserLoading(false);
+      setIsUserFetched(true);
     }
   };
 
@@ -184,7 +186,7 @@ export function AdminProvider({ children }) {
     const json = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(json?.message || '핸들을 초기화하지 못했습니다.');
     setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, handle: json.handle } : u)));
-    fetchUserPlaylists(adminKey);
+    fetchUserPlaylists(adminKey, true);
     return json;
   };
 
@@ -199,7 +201,7 @@ export function AdminProvider({ children }) {
       if (res.ok) {
         setUsers((prev) => prev.filter((u) => u.id !== userId));
         fetchUserStats(adminKey);
-        fetchUserPlaylists(adminKey);
+        fetchUserPlaylists(adminKey, true);
         return true;
       }
     } catch (err) {
@@ -642,6 +644,7 @@ export function AdminProvider({ children }) {
     isInsightsLoading,
     isSearchRankingLoading,
     isFetched,
+    isUserFetched,
     counts,
     fetchPlaylists,
     fetchUserPlaylists,
