@@ -164,13 +164,11 @@ export default function PlaylistTracksModal({ playlist, onClose, onEdit }) {
                   <AlertCircle size={14} />
                   <div>
                     <h5>빠진 곡 {skipped.length}개</h5>
-                    <p>피드로 받았지만 저장하지 않은 곡입니다. 필요하면 편집 화면에서 직접 추가해 주세요.</p>
                   </div>
                 </div>
                 <ul className="ptm-skipped-list">
                   {skipped.map((t) => (
                     <li key={`${t.position}-${t.title}`} className="ptm-skipped-row">
-                      <span className="ptm-index">{t.position}</span>
                       <span className="ptm-text">
                         <span className="ptm-title">{t.title}</span>
                         <span className="ptm-artist">{t.artist}</span>

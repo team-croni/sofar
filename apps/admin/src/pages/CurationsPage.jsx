@@ -1,15 +1,24 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
-import { Button, Input, Badge, Logo } from '../components/ui';
+import { Button, Input, Badge, Logo, Checkbox } from '../components/ui';
 import { Plus, Trash2, Edit, ArrowUp, ArrowDown, Eye, EyeOff, Loader2, ListMusic, Lock, Sparkles, Radio, Clock, CheckCircle2 } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
 import PlaylistTracksModal, { skippedTracksOf } from '../components/PlaylistTracksModal';
+import FeedPublishModal from '../components/FeedPublishModal';
 import { useAdmin } from '../context/AdminContext';
 import { useToast } from '../context/ToastContext';
 import './CurationsPage.css';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 const WEB_URL = import.meta.env.VITE_WEB_URL || 'http://localhost:5173';
+
+/** 외부 피드 플레이리스트가 들어온 경로 */
+const FEED_ORIGIN_LABELS = { request: '바로 만들기', auto: '자동 발행', category: '피드' };
+
+/** 외부 피드로 받아 아직 게시하지 않은 플레이리스트 */
+const isFeedPending = (p) => p.source === 'curation_feed' && !p.is_active;
+/** 외부 피드 플레이리스트의 카테고리 키 (externalId = cf:<key>) */
+const feedCategoryKey = (p) => String(p.external_id || '').replace(/^cf:/, '');
 
 export default function CurationsPage() {
   const navigate = useNavigate();
@@ -40,6 +49,15 @@ export default function CurationsPage() {
   const [activeTab, setActiveTab] = useState(categoryParam || 'all');
   // 곡 목록 미리보기: { playlist, editPath }
   const [preview, setPreview] = useState(null);
+  // 제목을 정해 게시할 외부 피드 플레이리스트
+  const [publishTarget, setPublishTarget] = useState(null);
+  // 외부 피드 탭에서 고른 플레이리스트 id
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [activeTab]);
 
   /** 행의 플레이리스트 칸을 눌렀을 때 곡 목록을 연다 (Enter·Space도 지원) */
   const openPreviewProps = (playlist, editPath) => ({
@@ -181,32 +199,86 @@ export default function CurationsPage() {
     }
   };
 
-  /** 외부 큐레이션 피드로 받은 비활성 플레이리스트를 승인(게시)한다 */
-  const handleApprove = async (playlist) => {
-    if (!window.confirm(`'${playlist.title}' 플레이리스트를 게시하시겠습니까?`)) return;
+  /** 외부 피드 플레이리스트를 정한 제목으로 게시한다 (게시 창에서 부른다) */
+  const publishWithTitle = async (playlist, title) => {
     try {
-      const res = await fetch(`${API_BASE}/api/admin/playlists/${playlist.id}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-key': adminKey,
-        },
-        body: JSON.stringify({ is_active: true }),
+      const res = await fetch(`${API_BASE}/api/admin/curation-feed/playlists/${encodeURIComponent(playlist.id)}/publish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-key': adminKey },
+        body: JSON.stringify({ title }),
       });
       const json = await res.json().catch(() => ({}));
-      if (res.ok && json.success !== false) {
-        setPlaylists((prev) =>
-          prev.map((item) => (item.id === playlist.id ? { ...item, is_active: true } : item))
-        );
-        showSuccessToast(`'${playlist.title}' 플레이리스트를 게시했습니다.`, '승인 완료');
-      } else {
-        showErrorToast('게시하지 못했습니다.');
-      }
+      if (!res.ok || json.success === false) throw new Error(json?.message || `HTTP ${res.status}`);
+      setPlaylists((prev) => prev.map((item) => (item.id === playlist.id ? { ...item, title, is_active: true } : item)));
+      showSuccessToast(`'${title}'을(를) 게시했습니다.`, '게시 완료');
+      return true;
     } catch (err) {
-      console.error('Failed to approve feed playlist:', err);
-      showErrorToast('게시 중 오류가 발생했습니다.');
+      console.error('Failed to publish feed playlist:', err);
+      showErrorToast(err.message || '게시하지 못했습니다.');
+      return false;
     }
   };
+
+  /**
+   * 외부 피드 일괄 처리: publish(게시) · remove(삭제하고 자동화 설정에서 그 카테고리도 해제)
+   * @returns { count, removedCategories } (실패하면 null)
+   */
+  const runFeedAction = async (action, ids) => {
+    if (ids.length === 0) return null;
+    setBulkBusy(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/curation-feed/playlists/${action}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-key': adminKey },
+        body: JSON.stringify({ ids }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.success === false) throw new Error(json?.message || `HTTP ${res.status}`);
+      const updated = new Set(json.updated || []);
+      setPlaylists((prev) =>
+        action === 'remove'
+          ? prev.filter((item) => !updated.has(item.id))
+          : prev.map((item) => (updated.has(item.id) ? { ...item, is_active: true } : item))
+      );
+      setSelectedIds((prev) => new Set([...prev].filter((id) => !updated.has(id))));
+      return { count: updated.size, removedCategories: json.removedCategories || [] };
+    } catch (err) {
+      console.error(`Failed to ${action} feed playlists:`, err);
+      showErrorToast('처리하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+      return null;
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const REMOVE_NOTE = '\n삭제한 플레이리스트는 되돌릴 수 없습니다.';
+
+  const handleBulk = async (action) => {
+    const ids = [...selectedIds];
+    const label = action === 'publish' ? '게시' : '삭제';
+    const extra = action === 'remove' ? REMOVE_NOTE : '';
+    if (!window.confirm(`선택한 플레이리스트 ${ids.length}개를 ${label}하시겠습니까?${extra}`)) return;
+    const res = await runFeedAction(action, ids);
+    if (res) showSuccessToast(`플레이리스트 ${res.count}개를 ${label}했습니다.`, `${label} 완료`);
+  };
+
+  /** 외부 피드 플레이리스트 삭제: 카테고리를 남겨 두면 다음 전송 때 다시 생기므로 함께 해제한다 */
+  const handleRemoveFeed = async (playlist) => {
+    if (!window.confirm(`'${playlist.title}' 플레이리스트를 삭제하시겠습니까?${REMOVE_NOTE}`)) return;
+    const res = await runFeedAction('remove', [playlist.id]);
+    if (res?.count) {
+      const note = res.removedCategories.length ? ' 자동 발행 후보에서도 뺐습니다.' : '';
+      showSuccessToast(`'${playlist.title}'을(를) 삭제했습니다.${note}`, '삭제 완료');
+    }
+  };
+
+  const toggleSelected = (id) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const handleDelete = async (id, title) => {
     if (!window.confirm(`'${title}' 플레이리스트를 삭제하시겠습니까?`)) return;
@@ -229,14 +301,16 @@ export default function CurationsPage() {
     }
   };
 
+  /** 보이는 목록(filteredPlaylists)에서 바로 위·아래 항목과 자리를 바꾼다 */
   const handleMove = async (index, direction) => {
     const targetIndex = direction === 'up' ? index - 1 : index + 1;
-    if (targetIndex < 0 || targetIndex >= playlists.length) return;
+    if (targetIndex < 0 || targetIndex >= filteredPlaylists.length) return;
 
+    const from = playlists.findIndex((p) => p.id === filteredPlaylists[index].id);
+    const to = playlists.findIndex((p) => p.id === filteredPlaylists[targetIndex].id);
+    if (from < 0 || to < 0) return;
     const updated = [...playlists];
-    const temp = updated[index];
-    updated[index] = updated[targetIndex];
-    updated[targetIndex] = temp;
+    [updated[from], updated[to]] = [updated[to], updated[from]];
 
     setPlaylists(updated);
 
@@ -256,6 +330,7 @@ export default function CurationsPage() {
     }
   };
 
+  const visiblePlaylists = playlists;
   const filteredPlaylists = playlists.filter((item) => {
     if (activeTab === 'all') return true;
     if (activeTab === 'feed') return item.source === 'curation_feed';
@@ -263,7 +338,10 @@ export default function CurationsPage() {
   });
 
   const feedPlaylists = playlists.filter((item) => item.source === 'curation_feed');
-  const feedPendingCount = feedPlaylists.filter((item) => !item.is_active).length;
+  const feedPendingIds = playlists.filter(isFeedPending).map((item) => item.id);
+  const feedPendingCount = feedPendingIds.length;
+  const selectableIds = feedPlaylists.map((item) => item.id);
+  const allSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedIds.has(id));
 
   const getTabLabel = (tab) => {
     switch (tab) {
@@ -290,7 +368,7 @@ export default function CurationsPage() {
               >
                 <span>전체</span>
                 <span className="admin-tab-badge">
-                  {playlists.length}
+                  {visiblePlaylists.length}
                 </span>
               </button>
               <button
@@ -299,7 +377,7 @@ export default function CurationsPage() {
               >
                 <span>테마</span>
                 <span className="admin-tab-badge">
-                  {playlists.filter((p) => p.category === 'theme').length}
+                  {visiblePlaylists.filter((p) => p.category === 'theme').length}
                 </span>
               </button>
               <button
@@ -308,7 +386,7 @@ export default function CurationsPage() {
               >
                 <span>상황</span>
                 <span className="admin-tab-badge">
-                  {playlists.filter((p) => p.category === 'situation').length}
+                  {visiblePlaylists.filter((p) => p.category === 'situation').length}
                 </span>
               </button>
               <button
@@ -317,7 +395,7 @@ export default function CurationsPage() {
               >
                 <span>장르</span>
                 <span className="admin-tab-badge">
-                  {playlists.filter((p) => p.category === 'genre').length}
+                  {visiblePlaylists.filter((p) => p.category === 'genre').length}
                 </span>
               </button>
               {/* 위는 카테고리별, 아래는 들어온 경로별 묶음 */}
@@ -365,7 +443,45 @@ export default function CurationsPage() {
           {activeTab === 'feed' && feedPendingCount > 0 && (
             <div className="feed-pending-notice">
               <span className="pending-dot" aria-hidden="true" />
-              승인 대기 중인 플레이리스트가 {feedPendingCount}개 있습니다. 노출 여부의 &lsquo;승인 대기&rsquo;를 누르면 게시됩니다.
+              <span>
+                승인 대기 중인 플레이리스트가 {feedPendingCount}개 있습니다. &lsquo;승인 대기&rsquo;를 누르면 추천 제목을
+                보고 제목을 정해 게시할 수 있습니다. 여러 개를 고르면 지금 제목 그대로 한꺼번에 게시합니다.
+              </span>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="feed-notice-action"
+                onClick={() => setSelectedIds(new Set(feedPendingIds))}
+              >
+                승인 대기 모두 선택
+              </Button>
+            </div>
+          )}
+
+          {activeTab === 'feed' && selectedIds.size > 0 && (
+            <div className="feed-bulk-bar" role="region" aria-label="선택한 플레이리스트 일괄 처리">
+              <span className="feed-bulk-count">{selectedIds.size}개 선택됨</span>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={bulkBusy}
+                onClick={() => handleBulk('publish')}
+                leadingIcon={bulkBusy ? <Loader2 size={13} className="animate-spin-slow" /> : <CheckCircle2 size={13} />}
+              >
+                게시
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                disabled={bulkBusy}
+                onClick={() => handleBulk('remove')}
+                leadingIcon={<Trash2 size={13} />}
+              >
+                삭제
+              </Button>
+              <Button variant="secondary" size="sm" disabled={bulkBusy} onClick={() => setSelectedIds(new Set())}>
+                선택 해제
+              </Button>
             </div>
           )}
 
@@ -492,7 +608,20 @@ export default function CurationsPage() {
               <table className="admin-table">
                 <thead>
                   <tr>
-                    <th className="col-order">순서</th>
+                    <th className="col-order">
+                      {activeTab === 'feed' ? (
+                        <Checkbox
+                          id="feed-select-all"
+                          className="feed-select"
+                          checked={allSelected}
+                          disabled={selectableIds.length === 0}
+                          onChange={() => setSelectedIds(allSelected ? new Set() : new Set(selectableIds))}
+                          aria-label="외부 피드 플레이리스트 모두 선택"
+                        />
+                      ) : (
+                        '순서'
+                      )}
+                    </th>
                     <th>플레이리스트</th>
                     <th className="col-category">카테고리</th>
                     <th className="col-track-count">곡 수</th>
@@ -505,13 +634,24 @@ export default function CurationsPage() {
                     const tracksCount = Array.isArray(item.tracks) ? item.tracks.length : 0;
                     const isSystem = Boolean(item.is_system);
                     const isFeed = item.source === 'curation_feed';
-                    const isPending = isFeed && !item.is_active;
+                    const isPending = isFeedPending(item);
                     const skippedCount = isFeed ? skippedTracksOf(item).length : 0;
 
                     return (
-                      <tr key={item.id} className={isSystem ? 'system-curation-row' : ''}>
+                      <tr
+                        key={item.id}
+                        className={isSystem ? 'system-curation-row' : ''}
+                      >
                         <td className="text-center">
-                          {isSystem ? (
+                          {activeTab === 'feed' ? (
+                            <Checkbox
+                              id={`feed-select-${item.id}`}
+                              className="feed-select"
+                              checked={selectedIds.has(item.id)}
+                              onChange={() => toggleSelected(item.id)}
+                              aria-label={`'${item.title}' 선택`}
+                            />
+                          ) : isSystem ? (
                             <span className="system-fixed-tag" title="시스템 기본 연동 플레이리스트 (실시간 자동 차트)">
                               <Lock size={13} />
                             </span>
@@ -564,12 +704,14 @@ export default function CurationsPage() {
                                     className="badge-feed"
                                     title="외부 큐레이션 피드로 받은 플레이리스트"
                                   >
-                                    피드
+                                    {FEED_ORIGIN_LABELS[item.external_meta?.origin] || '피드'}
                                   </Badge>
                                 )}
                               </div>
                               <span className="playlist-subtitle-text">
-                                {item.subtitle || item.category_label || 'sofar'}
+                                {isFeed && item.external_meta?.concept
+                                  ? `${item.external_meta.concept} · ${item.subtitle || ''}`
+                                  : item.subtitle || item.category_label || 'sofar'}
                               </span>
                             </div>
                           </div>
@@ -603,9 +745,9 @@ export default function CurationsPage() {
                             <button
                               type="button"
                               className="status-badge clickable pending"
-                              onClick={() => handleApprove(item)}
-                              title="클릭하여 승인하고 메인 앱에 게시"
-                              aria-label={`'${item.title}' 승인하고 게시`}
+                              onClick={() => setPublishTarget(item)}
+                              title="제목을 정해 메인 앱에 게시"
+                              aria-label={`'${item.title}' 제목 정하고 게시`}
                             >
                               <span className="status-badge-face idle">
                                 <Clock size={12} />
@@ -647,13 +789,27 @@ export default function CurationsPage() {
                                 onClick={() => navigate(`/playlist/${item.id}`)}
                               >
                               </Button>
-                              <Button
-                                variant="danger"
-                                size="md"
-                                leadingIcon={<Trash2 size={16} />}
-                                onClick={() => handleDelete(item.id, item.title)}
-                              >
-                              </Button>
+                              {isFeed ? (
+                                <Button
+                                  variant="danger"
+                                  size="md"
+                                  disabled={bulkBusy}
+                                  leadingIcon={<Trash2 size={16} />}
+                                  onClick={() => handleRemoveFeed(item)}
+                                  title="삭제"
+                                  data-key={feedCategoryKey(item)}
+                                  aria-label={`'${item.title}' 삭제`}
+                                >
+                                </Button>
+                              ) : (
+                                <Button
+                                  variant="danger"
+                                  size="md"
+                                  leadingIcon={<Trash2 size={16} />}
+                                  onClick={() => handleDelete(item.id, item.title)}
+                                >
+                                </Button>
+                              )}
                             </div>
                           )}
                         </td>
@@ -664,6 +820,11 @@ export default function CurationsPage() {
               </table>
             </div>
           )}
+      <FeedPublishModal
+        playlist={publishTarget}
+        onClose={() => setPublishTarget(null)}
+        onPublish={(title) => publishWithTitle(publishTarget, title)}
+      />
       <PlaylistTracksModal
         playlist={preview?.playlist || null}
         onClose={() => setPreview(null)}

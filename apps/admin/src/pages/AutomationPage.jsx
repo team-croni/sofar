@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowDown, ArrowUp, Loader2, Plus, Save, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, CalendarClock, Inbox, Loader2, Plus, Rss, Save, Sparkles, Trash2 } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
-import { Button, Checkbox, Input, Select } from '../components/ui';
+import { Button, Checkbox, Input, KpiCard, SectionCard } from '../components/ui';
 import { useAdmin } from '../context/AdminContext';
 import { useToast } from '../context/ToastContext';
 import './AutomationPage.css';
@@ -10,8 +11,9 @@ import './AutomationPage.css';
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
 const TYPE_LABELS = { genre: '장르', era: '시대', mood: '분위기', situation: '상황' };
+/** 피드 발신자의 태그 목록을 아직 받지 못했을 때만 쓰는 이름 (발신자 이름과 같게 맞춘다) */
 const VALUE_LABELS = {
-  pop: '해외 팝',
+  pop: '팝송',
   hiphop: '힙합',
   rnb: 'R&B',
   indie: '인디',
@@ -20,30 +22,96 @@ const VALUE_LABELS = {
   lofi: '로파이',
   ost: 'OST',
   dance: '댄스',
-  '1990s': '1990년대',
+  electronic: '일렉트로닉',
+  rock: '록·밴드',
+  folk: '포크·어쿠스틱',
+  classical: '클래식',
+  '1990s': '90년대',
   '2000s': '2000년대',
   '2010s': '2010년대',
   '2020s': '2020년대',
-  late_night: '늦은 밤',
+  late_night: '새벽 감성',
   chill: '잔잔한',
   upbeat: '신나는',
   rainy: '비 오는 날',
   drive: '드라이브',
-  study: '공부',
-  work: '일할 때',
+  study: '공부·집중',
+  work: '노동요',
   workout: '운동',
 };
 
-const keyLabel = (key) => {
-  const [type, value] = key.split(':');
-  return `${TYPE_LABELS[type] || type} · ${VALUE_LABELS[value] || value}`;
-};
+const TYPE_ORDER = ['genre', 'era', 'mood', 'situation'];
+/** 조합 하나에 넣을 수 있는 태그 수 (종류마다 하나) */
+const MAX_COMBO_TAGS = 3;
+/** 곡에 직접 붙은 수가 이보다 적은 태그는 조합에서 곡이 모자라기 쉽다 */
+const THIN_TAG_TRACKS = 30;
+/** 최근 요청은 처음에 이만큼만 보여 준다 (서버는 최근 30건까지 준다) */
+const REQUESTS_SHOWN = 5;
+
+/** 고른 태그들을 표준 순서의 키로: { era: 'era:2000s', genre: 'genre:hiphop' } → 'genre:hiphop+era:2000s' */
+const comboKeyOf = (picked) =>
+  TYPE_ORDER.map((t) => picked[t])
+    .filter(Boolean)
+    .join('+');
 
 const NUMBER_FIELDS = [
-  { name: 'trackCount', label: '플레이리스트당 곡 수', min: 5, max: 50 },
-  { name: 'minTracks', label: '최소 곡 수', min: 5, max: 50, help: '이보다 적게 모이거나 매칭되면 그 카테고리는 받지 않습니다.' },
-  { name: 'maxPerArtist', label: '아티스트당 최대 곡 수', min: 1, max: 5 },
+  { name: 'trackCount', label: '플레이리스트당 곡 수', min: 5, max: 50, hint: '5–50곡' },
+  { name: 'minTracks', label: '최소 곡 수', min: 5, max: 50, hint: '이보다 적게 모이면 만들지 않습니다' },
+  { name: 'maxPerArtist', label: '아티스트당 최대 곡 수', min: 1, max: 5, hint: '한 플레이리스트에서 1–5곡' },
 ];
+
+const REQUEST_STATUS = {
+  pending: { label: '대기 중', variant: 'secondary' },
+  claimed: { label: '만드는 중', variant: 'primary' },
+  done: { label: '완료', variant: 'primary' },
+  failed: { label: '실패', variant: 'secondary' },
+};
+
+const REJECT_LABELS = [
+  [/^deferred/, '다음 전송으로 미룸'],
+  [/^tracks:/, '곡 부족'],
+  [/disabled/, '피드 꺼짐'],
+];
+
+/** 처리 결과 요약: "생성 2 · 갱신 1 · 다음 전송으로 미룸 1" */
+function summarizeRun(result) {
+  const parts = [];
+  const count = (status) => result.accepted.filter((a) => a.status === status).length;
+  for (const [status, label] of [['created', '생성'], ['updated', '갱신'], ['unchanged', '그대로']]) {
+    const n = count(status);
+    if (n) parts.push(`${label} ${n}`);
+  }
+  const rejected = {};
+  for (const r of result.rejected) {
+    const label = REJECT_LABELS.find(([re]) => re.test(r.reason))?.[1] || '오류';
+    rejected[label] = (rejected[label] || 0) + 1;
+  }
+  for (const [label, n] of Object.entries(rejected)) parts.push(`${label} ${n}`);
+  return parts.join(' · ') || '받은 플레이리스트 없음';
+}
+
+const formatTime = (iso) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? ''
+    : d.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
+
+/** 짧은 상태 ("가능 · 20곡" / "곡 부족") — 자세한 내용은 catalogSummary를 title로 */
+const catalogShort = (entry) =>
+  entry.ready
+    ? `가능 · ${entry.sendableTracks}곡`
+    : /곡/.test(entry.reason || '')
+      ? '곡 부족'
+      : /단독|조합/.test(entry.reason || '')
+        ? '단독 불가'
+        : '만들 수 없음';
+
+/** 발신자가 보낸 상태 한 줄 요약 */
+const catalogSummary = (entry) =>
+  entry.ready
+    ? `만들 수 있음 · ${entry.sendableTracks}곡`
+    : entry.reason || '지금은 만들 수 없음';
 
 function validate(form, maxCategories) {
   if (!form) return null;
@@ -52,18 +120,39 @@ function validate(form, maxCategories) {
     if (!Number.isInteger(v) || v < f.min || v > f.max) return `${f.label}는 ${f.min}–${f.max} 사이여야 합니다.`;
   }
   if (form.minTracks > form.trackCount) return '최소 곡 수는 플레이리스트당 곡 수보다 클 수 없습니다.';
-  if (form.categories.length > maxCategories) return `카테고리는 최대 ${maxCategories}개입니다.`;
-  if (form.categories.some((c) => (c.title || '').length > 60)) return '카테고리 제목은 60자 이하여야 합니다.';
+  if (!Number.isInteger(form.publishPerDay) || form.publishPerDay < 1 || form.publishPerDay > 10)
+    return '하루 발행 수는 1–10 사이여야 합니다.';
+  if (form.categories.length > maxCategories) return `발행 후보는 최대 ${maxCategories}개입니다.`;
+  if (form.categories.some((c) => (c.title || '').length > 60)) return '후보 제목은 60자 이하여야 합니다.';
   return null;
+}
+
+/** 설정 한 줄: 왼쪽에 이름과 짧은 설명, 오른쪽에 컨트롤 */
+function SettingRow({ htmlFor, label, hint, children, disabled = false }) {
+  return (
+    <div className={`auto-setting ${disabled ? 'is-disabled' : ''}`}>
+      <div className="auto-setting-text">
+        <label htmlFor={htmlFor} className="auto-setting-label">
+          {label}
+        </label>
+        {hint && <span className="auto-setting-hint">{hint}</span>}
+      </div>
+      <div className="auto-setting-control">{children}</div>
+    </div>
+  );
 }
 
 export default function AutomationPage() {
   const { adminKey } = useAdmin();
+  const navigate = useNavigate();
   const { showSuccessToast, showErrorToast } = useToast();
   const queryClient = useQueryClient();
   const [form, setForm] = useState(null);
-  const [newKey, setNewKey] = useState('');
+  // 태그 선택기에서 고른 태그 (종류마다 하나)
+  const [picked, setPicked] = useState({});
   const [isSaving, setIsSaving] = useState(false);
+  const [isRequesting, setIsRequesting] = useState(false);
+  const [showAllRequests, setShowAllRequests] = useState(false);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['curation-feed-settings', adminKey],
@@ -75,21 +164,77 @@ export default function AutomationPage() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return res.json();
     },
+    // 받은 플레이리스트를 뒤에서 처리하는 동안에는 진행 상황을 자주 새로 읽는다
+    refetchInterval: (query) => (query.state.data?.run?.pending > 0 ? 5000 : false),
   });
 
+  const requestsQuery = useQuery({
+    queryKey: ['curation-feed-requests', adminKey],
+    enabled: Boolean(adminKey),
+    queryFn: async () => {
+      const res = await fetch(`${API_BASE}/api/admin/curation-feed/requests`, {
+        headers: { 'x-admin-key': adminKey },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+    // 대기 중이거나 만드는 중인 요청이 있으면 5초마다 새로 읽는다
+    refetchInterval: (query) =>
+      (query.state.data?.data || []).some((r) => r.status === 'pending' || r.status === 'claimed') ? 5000 : false,
+  });
+  const requests = requestsQuery.data?.data || [];
+
+  // 설정 값이 바뀌었을 때만 폼을 다시 채운다 (처리 상태만 새로 읽힐 때 편집 중인 값을 지우지 않도록)
+  const savedJson = data?.data ? JSON.stringify(data.data) : null;
   useEffect(() => {
-    if (data?.data) setForm(structuredClone(data.data));
-  }, [data]);
+    if (savedJson) setForm(JSON.parse(savedJson));
+  }, [savedJson]);
 
   const maxCategories = data?.options?.maxCategories ?? 40;
-  const allKeys = useMemo(
-    () =>
-      Object.entries(data?.options?.categoryValues || {}).flatMap(([type, values]) =>
-        values.map((v) => `${type}:${v}`),
-      ),
-    [data],
-  );
-  const unusedKeys = form ? allKeys.filter((k) => !form.categories.some((c) => c.key === k)) : [];
+  const catalog = data?.catalog ?? null;
+  const catalogByKey = useMemo(() => new Map((catalog?.entries || []).map((e) => [e.key, e])), [catalog]);
+
+  /** 고를 수 있는 태그: 발신자가 보낸 목록(발신자 쪽에 있는 태그). 아직 없으면 sofar 기본 목록 */
+  const tagGroups = useMemo(() => {
+    const singles = (catalog?.entries || []).filter((e) => !e.key.includes('+'));
+    const tags = singles.length
+      ? singles.map((e) => ({ key: e.key, label: e.label, entry: e }))
+      : Object.entries(data?.options?.categoryValues || {}).flatMap(([type, values]) =>
+          values.map((v) => ({ key: `${type}:${v}`, label: VALUE_LABELS[v] || v, entry: null })),
+        );
+    return TYPE_ORDER.map((type) => ({
+      type,
+      tags: tags
+        .filter((t) => t.key.startsWith(`${type}:`))
+        .sort(
+          (a, b) =>
+            (b.entry?.support ?? 0) - (a.entry?.support ?? 0) ||
+            (b.entry?.taggedTracks ?? 0) - (a.entry?.taggedTracks ?? 0) ||
+            a.key.localeCompare(b.key),
+        ),
+    })).filter((g) => g.tags.length > 0);
+  }, [catalog, data]);
+
+  const tagLabelOf = (tag) => catalogByKey.get(tag)?.label || VALUE_LABELS[tag.split(':')[1]] || tag.split(':')[1] || tag;
+  /** "genre:hiphop+era:2000s" → "힙합 + 2000년대" */
+  const keyLabel = (key) => key.split('+').map(tagLabelOf).join(' + ');
+
+  const pickedKey = comboKeyOf(picked);
+  /**
+   * 곡에 직접 붙은 태그가 적은 태그(분위기·상황에 흔함)를 둘 이상 묶으면, 모든 태그에 맞는 곡이 거의 없다.
+   * 조합은 만들어 봐야 알지만, 이 경우는 미리 알려 준다.
+   */
+  const thinTags = Object.values(picked).filter((k) => k && (catalogByKey.get(k)?.taggedTracks ?? 0) < THIN_TAG_TRACKS);
+  const comboLikelyShort = Object.values(picked).filter(Boolean).length > 1 && thinTags.length >= 2;
+  const pickedCount = Object.values(picked).filter(Boolean).length;
+  const pickedIsCandidate = Boolean(form?.categories.some((c) => c.key === pickedKey));
+  const togglePick = (type, key) =>
+    setPicked((prev) => {
+      if (prev[type] === key) return { ...prev, [type]: undefined };
+      const count = Object.entries(prev).filter(([t, v]) => v && t !== type).length;
+      return count >= MAX_COMBO_TAGS ? prev : { ...prev, [type]: key };
+    });
+
   const isDirty = Boolean(form && data?.data) && JSON.stringify(form) !== JSON.stringify(data.data);
   const error = validate(form, maxCategories);
 
@@ -109,10 +254,32 @@ export default function AutomationPage() {
     });
   const removeCategory = (index) =>
     setForm((prev) => ({ ...prev, categories: prev.categories.filter((_, i) => i !== index) }));
-  const addCategory = () => {
-    if (!newKey) return;
-    setForm((prev) => ({ ...prev, categories: [...prev.categories, { key: newKey }] }));
-    setNewKey('');
+  const addPickedAsCandidate = () => {
+    if (!pickedKey || pickedIsCandidate) return;
+    setForm((prev) => ({ ...prev, categories: [...prev.categories, { key: pickedKey }] }));
+    showSuccessToast(`후보에 넣었습니다. 저장하면 적용됩니다.`);
+  };
+
+  /** 바로 만들기: 고른 태그(또는 조합)로 새 플레이리스트 한 편을 요청한다 */
+  const requestNow = async () => {
+    if (!pickedKey) return;
+    setIsRequesting(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/curation-feed/requests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-key': adminKey },
+        body: JSON.stringify({ keys: [pickedKey] }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.message || `HTTP ${res.status}`);
+      showSuccessToast(`${keyLabel(pickedKey)} — 1분 안팎으로 외부 피드에 들어옵니다.`, '요청 완료');
+      setPicked({});
+      requestsQuery.refetch();
+    } catch (e) {
+      showErrorToast(e.message || '요청하지 못했습니다.');
+    } finally {
+      setIsRequesting(false);
+    }
   };
 
   const handleSave = async () => {
@@ -158,6 +325,10 @@ export default function AutomationPage() {
     </Button>
   );
 
+  const running = data?.run?.pending > 0;
+  const lastRun = data?.run?.last;
+  const publishOff = !form?.publishEnabled;
+
   return (
     <AdminLayout pageTitle="자동화 설정" activeTab="automation" headerActions={headerActions}>
       <div className="auto-page">
@@ -178,11 +349,6 @@ export default function AutomationPage() {
                 {data.message}
               </div>
             )}
-            {data?.success !== false && !data?.configured && (
-              <div className="auto-notice">
-                아직 저장한 설정이 없어 피드 발신자가 기본값을 씁니다. 저장하면 이 값이 적용됩니다.
-              </div>
-            )}
             {error && (
               <div className="auto-notice error">
                 <AlertTriangle size={16} />
@@ -190,137 +356,375 @@ export default function AutomationPage() {
               </div>
             )}
 
-            <section className="auto-card">
-              <div className="auto-card-head">
-                <h3>외부 큐레이션 피드</h3>
-                <p>외부 큐레이션 피드로 받은 플레이리스트는 큐레이션 목록에 &lsquo;피드&rsquo; 표시와 함께 들어옵니다.</p>
-              </div>
-              <div className="auto-toggles">
-                <Checkbox
-                  id="feed-enabled"
-                  label="피드 받기"
-                  checked={form.enabled}
-                  onChange={(e) => update({ enabled: e.target.checked })}
-                />
-                <Checkbox
-                  id="feed-auto-publish"
-                  label="받은 즉시 게시 (끄면 관리자 승인 후 게시)"
-                  checked={form.autoPublish}
-                  onChange={(e) => update({ autoPublish: e.target.checked })}
-                />
-                <Checkbox
-                  id="feed-require-verified"
-                  label="음원 카탈로그로 확인된 곡만 받기"
-                  checked={form.requireVerified}
-                  onChange={(e) => update({ requireVerified: e.target.checked })}
-                />
-              </div>
-            </section>
+            {/* ── 한눈에 보는 상태 (다른 페이지와 같은 상단 카드) ── */}
+            <div className="auto-kpi-grid">
+              <KpiCard
+                label="피드"
+                value={form.enabled ? '받는 중' : '꺼짐'}
+                subText={form.autoPublish ? '받자마자 게시' : '제목 정하고 게시'}
+                tagText={form.enabled ? '켜짐' : '꺼짐'}
+                tagVariant={form.enabled ? 'success' : 'default'}
+                topRight={<Rss size={18} />}
+              />
+              <KpiCard
+                label="자동 발행"
+                value={publishOff ? '꺼짐' : `하루 ${form.publishPerDay}편`}
+                subText={`매일 07:00 · 후보 ${form.categories.length}개${form.publishExplore ? ' + 섞기' : ''}`}
+                tagText={publishOff ? '꺼짐' : '켜짐'}
+                tagVariant={publishOff ? 'default' : 'success'}
+                topRight={<CalendarClock size={18} />}
+              />
+              <KpiCard
+                label="최근 수신"
+                value={running ? '처리 중' : lastRun ? (lastRun.error ? '실패' : summarizeRun(lastRun.result)) : '없음'}
+                subText={lastRun ? formatTime(lastRun.receivedAt) : '아직 받은 플레이리스트가 없습니다'}
+                tagText={running ? `${lastRun?.playlists ?? ''}개 처리 중` : lastRun ? (lastRun.error ? '확인 필요' : '완료') : undefined}
+                tagVariant={running ? 'info' : lastRun?.error ? 'warning' : 'success'}
+                topRight={running ? <Loader2 size={18} className="auto-spin" /> : <Inbox size={18} />}
+                title={lastRun?.error || undefined}
+              />
+            </div>
 
-            <section className="auto-card">
-              <div className="auto-card-head">
-                <h3>곡 수 기준</h3>
-              </div>
-              <div className="auto-number-grid">
-                {NUMBER_FIELDS.map((f) => (
-                  <Input
-                    key={f.name}
-                    id={`feed-${f.name}`}
-                    type="number"
-                    label={`${f.label} (${f.min}–${f.max})`}
-                    min={f.min}
-                    max={f.max}
-                    step={1}
-                    value={Number.isFinite(form[f.name]) ? form[f.name] : ''}
-                    onChange={(e) => update({ [f.name]: e.target.value === '' ? NaN : Number(e.target.value) })}
-                    helperText={f.help}
-                  />
+            {/* ── 플레이리스트 만들기 ── */}
+            <SectionCard
+              title="플레이리스트 만들기"
+              description={
+                <span title="태그 하나는 그 카테고리로, 여러 개는 모든 태그에 맞는 곡으로 만듭니다. 피드 발신자가 1분 안팎으로 만들어 승인 대기로 보냅니다.">
+                  태그를 골라 새 플레이리스트를 요청합니다. 종류마다 하나, 최대 {MAX_COMBO_TAGS}개.
+                </span>
+              }
+            >
+
+              <div className="auto-tag-picker" role="group" aria-label="태그 고르기">
+                {tagGroups.map((g) => (
+                  <div key={g.type} className="auto-tag-group">
+                    <span className="auto-tag-type">{TYPE_LABELS[g.type] || g.type}</span>
+                    <div className="auto-tag-chips">
+                      {g.tags.map((t) => {
+                        const selected = picked[g.type] === t.key;
+                        const blocked = !selected && !picked[g.type] && pickedCount >= MAX_COMBO_TAGS;
+                        const weak = t.entry && !t.entry.ready && !t.entry.taggedTracks;
+                        return (
+                          <button
+                            key={t.key}
+                            type="button"
+                            className={`auto-chip ${selected ? 'is-selected' : ''} ${weak ? 'is-weak' : ''}`}
+                            aria-pressed={selected}
+                            disabled={blocked}
+                            title={t.entry ? catalogSummary(t.entry) : t.key}
+                            onClick={() => togglePick(g.type, t.key)}
+                          >
+                            {t.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 ))}
               </div>
-            </section>
 
-            <section className="auto-card">
-              <div className="auto-card-head">
-                <h3>
-                  카테고리 <span className="auto-count">{form.categories.length} / {maxCategories}</span>
-                </h3>
-                <p>표시 제목을 비워 두면 피드 발신자의 기본 제목을 씁니다. 위에 있을수록 먼저 만듭니다.</p>
+              <div className={`auto-actionbar ${pickedKey ? 'has-pick' : ''}`}>
+                <div className="auto-selection" aria-live="polite">
+                  {pickedKey ? (
+                    <>
+                      <strong className="auto-ellipsis">{keyLabel(pickedKey)}</strong>
+                      <span
+                        className={`auto-status-text ${catalogByKey.get(pickedKey)?.ready ? 'ready' : ''} ${comboLikelyShort ? 'warn' : ''}`}
+                        title={
+                          comboLikelyShort
+                            ? `${thinTags.map(tagLabelOf).join(', ')}은(는) 곡에 붙은 태그가 적어 함께 조합하면 맞는 곡이 거의 없습니다. 하나를 빼 보세요.`
+                            : undefined
+                        }
+                      >
+                        {catalogByKey.has(pickedKey)
+                          ? catalogShort(catalogByKey.get(pickedKey))
+                          : comboLikelyShort
+                            ? '곡이 부족할 수 있음'
+                            : pickedCount > 1
+                              ? '만들 때 확인'
+                              : '지금은 만들 수 없음'}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="auto-muted">위에서 태그를 고르세요</span>
+                  )}
+                </div>
+                <div className="auto-actions">
+                  {pickedCount > 0 && (
+                    <Button variant="secondary" size="sm" onClick={() => setPicked({})}>
+                      해제
+                    </Button>
+                  )}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={addPickedAsCandidate}
+                    disabled={!pickedKey || pickedIsCandidate || form.categories.length >= maxCategories}
+                    leadingIcon={<Plus size={14} />}
+                    title="자동 발행 후보에 넣습니다 (저장해야 적용)"
+                  >
+                    {pickedIsCandidate ? '후보에 있음' : '후보에 추가'}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={requestNow}
+                    disabled={!pickedKey || isRequesting}
+                    leadingIcon={isRequesting ? <Loader2 size={14} className="auto-spin" /> : <Sparkles size={14} />}
+                  >
+                    만들기
+                  </Button>
+                </div>
               </div>
 
-              {form.categories.length === 0 ? (
-                <p className="auto-empty">카테고리가 없습니다. 아래에서 추가해 주세요.</p>
-              ) : (
-                <ul className="auto-category-list">
-                  {form.categories.map((c, i) => (
-                    <li key={c.key} className="auto-category-row">
-                      <div className="auto-category-key">
-                        <span className="auto-category-label">{keyLabel(c.key)}</span>
-                        <code>{c.key}</code>
-                      </div>
-                      <Input
-                        id={`feed-cat-${c.key}`}
-                        size="sm"
-                        placeholder="표시 제목 (선택)"
-                        value={c.title || ''}
-                        maxLength={60}
-                        onChange={(e) => updateCategory(i, { title: e.target.value })}
-                        className="auto-category-title"
-                        aria-label={`${keyLabel(c.key)} 표시 제목`}
-                      />
-                      <div className="auto-category-actions">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          disabled={i === 0}
-                          onClick={() => moveCategory(i, -1)}
-                          title="위로 이동"
-                          aria-label="위로 이동"
-                          leadingIcon={<ArrowUp size={13} />}
-                        />
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          disabled={i === form.categories.length - 1}
-                          onClick={() => moveCategory(i, 1)}
-                          title="아래로 이동"
-                          aria-label="아래로 이동"
-                          leadingIcon={<ArrowDown size={13} />}
-                        />
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          onClick={() => removeCategory(i)}
-                          title="삭제"
-                          aria-label="삭제"
-                          leadingIcon={<Trash2 size={13} />}
-                        />
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+              {requests.length > 0 && (
+                <div className="auto-sub">
+                  <h4 className="auto-subhead">
+                    최근 요청 <span className="auto-count">{requests.length}</span>
+                  </h4>
+                  <div className="auto-table-wrap">
+                    <table className="auto-table">
+                      <colgroup>
+                        <col />
+                        <col className="col-status" />
+                        <col className="col-result" />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th scope="col">컨셉 · 요청 시각</th>
+                          <th scope="col" className="center">상태</th>
+                          <th scope="col">결과</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(showAllRequests ? requests : requests.slice(0, REQUESTS_SHOWN)).map((r) => {
+                          const st = REQUEST_STATUS[r.status] || { label: r.status };
+                          const busy = r.status === 'pending' || r.status === 'claimed';
+                          return (
+                            <tr key={r.id}>
+                              <td>
+                                <span className="auto-ellipsis auto-cell-strong" title={keyLabel(r.key)}>
+                                  {keyLabel(r.key)}
+                                </span>
+                                <span className="auto-cell-sub">{formatTime(r.createdAt)}</span>
+                              </td>
+                              <td className="center">
+                                <span className={`auto-pill is-${r.status}`}>
+                                  {busy && <Loader2 size={11} className="auto-spin" />}
+                                  {st.label}
+                                </span>
+                              </td>
+                              <td>
+                                {r.status === 'done' ? (
+                                  <button type="button" className="auto-link" onClick={() => navigate('/curations?category=feed')}>
+                                    외부 피드에서 보기
+                                  </button>
+                                ) : r.status === 'failed' ? (
+                                  <span className="auto-ellipsis auto-cell-error" title={r.reason || undefined}>
+                                    {r.reason || '만들지 못했습니다'}
+                                  </span>
+                                ) : (
+                                  <span className="auto-muted">
+                                    {r.status === 'claimed' ? '발신자가 만드는 중' : '발신자가 곧 가져갑니다'}
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {requests.length > REQUESTS_SHOWN && (
+                    <button type="button" className="auto-more" onClick={() => setShowAllRequests((v) => !v)}>
+                      {showAllRequests ? '접기' : `더 보기 (${requests.length - REQUESTS_SHOWN}건)`}
+                    </button>
+                  )}
+                </div>
               )}
+            </SectionCard>
 
-              <div className="auto-category-add">
-                <Select
-                  id="feed-new-category"
-                  size="sm"
-                  value={newKey}
-                  onChange={(e) => setNewKey(e.target.value)}
-                  placeholder={unusedKeys.length ? '추가할 카테고리 선택' : '모든 카테고리를 추가했습니다'}
-                  disabled={unusedKeys.length === 0 || form.categories.length >= maxCategories}
-                  options={unusedKeys.map((k) => ({ value: k, label: `${keyLabel(k)} (${k})` }))}
+            {/* ── 자동 발행 ── */}
+            <SectionCard
+              className={publishOff ? 'is-off' : ''}
+              title="자동 발행"
+              description={
+                <span title="같은 컨셉은 3일 쉬고, 최근 2주 안에 쓴 곡은 뒤로 미룹니다. 받은 플레이리스트는 외부 피드에서 제목을 정해 게시합니다.">
+                  매일 07:00에 새 플레이리스트를 만들어 승인 대기로 보냅니다.
+                </span>
+              }
+              actions={
+                <Checkbox
+                  id="feed-publish-enabled"
+                  label="켜기"
+                  checked={Boolean(form.publishEnabled)}
+                  onChange={(e) => update({ publishEnabled: e.target.checked })}
                 />
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={addCategory}
-                  disabled={!newKey || form.categories.length >= maxCategories}
-                  leadingIcon={<Plus size={14} />}
+              }
+            >
+
+              <div className="auto-settings">
+                <SettingRow htmlFor="feed-publishPerDay" label="하루 발행 수" hint="1–10편" disabled={publishOff}>
+                  <Input
+                    id="feed-publishPerDay"
+                    type="number"
+                    size="sm"
+                    min={1}
+                    max={10}
+                    step={1}
+                    className="auto-num"
+                    disabled={publishOff}
+                    value={Number.isFinite(form.publishPerDay) ? form.publishPerDay : ''}
+                    onChange={(e) => update({ publishPerDay: e.target.value === '' ? NaN : Number(e.target.value) })}
+                  />
+                </SettingRow>
+                <SettingRow
+                  htmlFor="feed-publish-explore"
+                  label="후보 밖 조합도 섞기"
+                  hint="곡이 충분한 태그 조합을 피드 발신자가 골라 섞습니다"
+                  disabled={publishOff}
                 >
-                  추가
-                </Button>
+                  <Checkbox
+                    id="feed-publish-explore"
+                    disabled={publishOff}
+                    checked={Boolean(form.publishExplore)}
+                    onChange={(e) => update({ publishExplore: e.target.checked })}
+                  />
+                </SettingRow>
               </div>
-            </section>
+
+              <div className="auto-sub">
+                <h4 className="auto-subhead">
+                  후보 <span className="auto-count">{form.categories.length}</span>
+                </h4>
+                {form.categories.length === 0 ? (
+                  <p className="auto-muted auto-empty">
+                    {form.publishExplore ? '후보가 없으면 피드 발신자가 알아서 고릅니다.' : '후보를 추가하거나 섞기를 켜세요.'} 위에서
+                    태그를 고르고 &lsquo;후보에 추가&rsquo;를 누르세요.
+                  </p>
+                ) : (
+                  <div className="auto-table-wrap">
+                    <table className="auto-table auto-candidates">
+                      <colgroup>
+                        <col className="col-order" />
+                        <col />
+                        <col className="col-title" />
+                        <col className="col-actions" />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th scope="col" className="col-order">순서</th>
+                          <th scope="col">컨셉</th>
+                          <th scope="col">고정 제목</th>
+                          <th scope="col" className="col-actions">관리</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {form.categories.map((c, i) => {
+                          const entry = catalogByKey.get(c.key);
+                          return (
+                            <tr key={c.key}>
+                              <td className="col-order auto-muted">{i + 1}</td>
+                              <td>
+                                <span className="auto-ellipsis auto-cell-strong" title={keyLabel(c.key)}>
+                                  {keyLabel(c.key)}
+                                </span>
+                                <span
+                                  className={`auto-cell-sub ${entry?.ready ? 'ready' : ''}`}
+                                  title={entry ? catalogSummary(entry) : undefined}
+                                >
+                                  {entry ? catalogShort(entry) : '만들 때 확인'}
+                                </span>
+                              </td>
+                              <td>
+                                <Input
+                                  id={`feed-cat-${c.key}`}
+                                  size="sm"
+                                  placeholder="제목 (선택)"
+                                  title="비우면 게시할 때 정합니다"
+                                  value={c.title || ''}
+                                  maxLength={60}
+                                  onChange={(e) => updateCategory(i, { title: e.target.value })}
+                                  aria-label={`${keyLabel(c.key)} 고정 제목`}
+                                />
+                              </td>
+                              <td className="col-actions">
+                                <div className="auto-icon-actions">
+                                  <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    disabled={i === 0}
+                                    onClick={() => moveCategory(i, -1)}
+                                    title="위로"
+                                    aria-label="위로"
+                                    leadingIcon={<ArrowUp size={13} />}
+                                  />
+                                  <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    disabled={i === form.categories.length - 1}
+                                    onClick={() => moveCategory(i, 1)}
+                                    title="아래로"
+                                    aria-label="아래로"
+                                    leadingIcon={<ArrowDown size={13} />}
+                                  />
+                                  <Button
+                                    variant="danger"
+                                    size="sm"
+                                    onClick={() => removeCategory(i)}
+                                    title="후보에서 빼기"
+                                    aria-label="후보에서 빼기"
+                                    leadingIcon={<Trash2 size={13} />}
+                                  />
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </SectionCard>
+
+            {/* ── 받기 규칙 ── */}
+            <SectionCard title="받기 규칙" description="만들기·자동 발행 모두에 적용됩니다.">
+              <div className="auto-settings">
+                <SettingRow htmlFor="feed-enabled" label="피드 받기" hint="끄면 만들기·자동 발행으로 오는 플레이리스트를 받지 않습니다">
+                  <Checkbox id="feed-enabled" checked={form.enabled} onChange={(e) => update({ enabled: e.target.checked })} />
+                </SettingRow>
+                <SettingRow htmlFor="feed-auto-publish" label="받자마자 게시" hint="끄면 외부 피드에서 제목을 정해 직접 게시합니다">
+                  <Checkbox
+                    id="feed-auto-publish"
+                    checked={form.autoPublish}
+                    onChange={(e) => update({ autoPublish: e.target.checked })}
+                  />
+                </SettingRow>
+                <SettingRow htmlFor="feed-require-verified" label="확인된 곡만 받기" hint="음원 카탈로그에서 확인된 곡만 넣습니다">
+                  <Checkbox
+                    id="feed-require-verified"
+                    checked={form.requireVerified}
+                    onChange={(e) => update({ requireVerified: e.target.checked })}
+                  />
+                </SettingRow>
+                {NUMBER_FIELDS.map((f) => (
+                  <SettingRow key={f.name} htmlFor={`feed-${f.name}`} label={f.label} hint={f.hint}>
+                    <Input
+                      id={`feed-${f.name}`}
+                      type="number"
+                      size="sm"
+                      className="auto-num"
+                      min={f.min}
+                      max={f.max}
+                      step={1}
+                      value={Number.isFinite(form[f.name]) ? form[f.name] : ''}
+                      onChange={(e) => update({ [f.name]: e.target.value === '' ? NaN : Number(e.target.value) })}
+                    />
+                  </SettingRow>
+                ))}
+              </div>
+            </SectionCard>
           </>
         )}
       </div>

@@ -368,11 +368,11 @@
 
 .admin-snb-pending-dot {
   flex-shrink: 0;
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: var(--primary-warm);
-  box-shadow: 0 0 0 3px rgba(212, 163, 115, 0.18);
+  box-shadow: 0 0 0 2px rgba(212, 163, 115, 0.18);
 }
 
 .admin-snb-subitem.active .admin-snb-subitem-count {
