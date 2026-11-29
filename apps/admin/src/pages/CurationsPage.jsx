@@ -36,6 +36,8 @@ export default function CurationsPage() {
     setUserPlaylists,
     isLoading,
     isUserLoading,
+    isFetched,
+    isUserFetched,
     fetchPlaylists,
     fetchUserPlaylists,
     login,
@@ -89,8 +91,10 @@ export default function CurationsPage() {
   useEffect(() => {
     const savedKey = sessionStorage.getItem('sofar_admin_key') || localStorage.getItem('sofar_admin_key') || adminKey;
     if (savedKey) {
-      fetchPlaylists(savedKey);
-      fetchUserPlaylists(savedKey);
+      // 이미 받은 목록이 있으면 로딩 화면 없이 뒤에서 새로 받는다
+      // (메뉴를 옮길 때 목록 → 로딩 → 목록으로 깜빡이지 않게)
+      fetchPlaylists(savedKey, isFetched);
+      fetchUserPlaylists(savedKey, isUserFetched);
     }
   }, [location.key, adminKey]);
 
