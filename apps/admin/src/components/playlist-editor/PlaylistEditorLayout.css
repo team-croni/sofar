@@ -43,9 +43,10 @@
   min-width: 0;
 }
 
+/* 커버와 글자 묶음의 높이를 같게 맞춘다: 16 + 2 + 24 + 2 + 20 = 64px */
 .ple-identity-cover {
-  width: 56px;
-  height: 56px;
+  width: 64px;
+  height: 64px;
   flex-shrink: 0;
   border-radius: 10px;
   overflow: hidden;
@@ -66,7 +67,9 @@
 .ple-identity-text {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  justify-content: center;
+  gap: 2px;
+  height: 64px;
   min-width: 0;
 }
 
@@ -74,6 +77,8 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  height: 16px;
+  line-height: 16px;
   font-size: 11px;
   color: var(--text-muted);
 }
@@ -82,7 +87,7 @@
   margin: 0;
   font-size: 18px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 24px;
   color: var(--text-active);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -98,6 +103,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  height: 20px;
+  line-height: 20px;
   font-size: 12px;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
@@ -107,7 +114,10 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
+  height: 20px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  line-height: 1;
   border-radius: 999px;
   font-size: 11px;
   white-space: nowrap;
