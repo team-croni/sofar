@@ -186,3 +186,26 @@
   margin: 0 auto;
   box-sizing: border-box;
 }
+
+/* 화면 높이에 맞추는 본문 (편집 화면): 페이지는 스크롤하지 않고 안쪽 패널이 스크롤한다 */
+.admin-content-area.is-fill {
+  overflow: hidden;
+}
+
+.admin-main.is-fill {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: 1.25rem;
+}
+
+/* 좁은 화면은 한 줄로 쌓고 페이지가 스크롤한다 */
+@media (max-width: 1100px) {
+  .admin-content-area.is-fill {
+    overflow: auto;
+  }
+
+  .admin-main.is-fill {
+    display: block;
+  }
+}

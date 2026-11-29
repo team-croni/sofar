@@ -4,8 +4,10 @@ import { usePlaylistsQuery } from './usePlaylists';
 import { getPlaylistTheme, normalizeTheme, subscribeThemes, getThemesVersion } from '../utils/nowPlayingTheme';
 
 /**
- * 현재 재생 중인 "내 플레이리스트"의 Now Playing 테마를 반환합니다.
- * 내 플레이리스트가 아닌 출처(차트, 공유 플레이리스트, 대기열)에서는 기본 테마를 반환합니다.
+ * 현재 재생 중인 플레이리스트의 Now Playing 테마를 반환합니다.
+ * - 내 플레이리스트: 내 플레이리스트 행(또는 로컬 사본)의 테마
+ * - 큐레이션 · 공유 플레이리스트: 재생할 때 받은 플레이리스트에 테마가 들어 있으면 그 테마 (관리자가 정한 값)
+ * - 그 밖의 출처(차트, 대기열 등)는 기본 테마
  */
 export function useActiveNowPlayingTheme() {
   const { playingSource } = useAudio();
@@ -14,6 +16,14 @@ export function useActiveNowPlayingTheme() {
   const themesVersion = useSyncExternalStore(subscribeThemes, getThemesVersion, getThemesVersion);
 
   return useMemo(() => {
+    if (playingSource?.type === 'shared') {
+      const data = playingSource.data;
+      const saved = data?.now_playing_theme;
+      if (saved && typeof saved === 'object') {
+        return { theme: normalizeTheme(saved), playlist: data };
+      }
+      return { theme: normalizeTheme(null), playlist: null };
+    }
     if (playingSource?.type !== 'my' || !playingSource.playlistId) {
       return { theme: normalizeTheme(null), playlist: null };
     }

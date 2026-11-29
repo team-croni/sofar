@@ -1,0 +1,87 @@
+/* Now Playing 효과 레이어 (비네트 · 필름 질감 · 파티클 캔버스) — 웹 앱과 관리자 미리보기가 함께 쓴다 */
+
+/* 비네트: 위·아래를 같은 세기로 어둡게 + 가장자리를 어둡게 하는 원형 그라데이션
+   (위쪽만 어두우면 UI를 숨겼을 때 위아래 균형이 어긋나 보임) */
+.np-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, rgba(15, 13, 11, 0.85) 0%, rgba(15, 13, 11, 0.3) 15%, transparent 40%),
+    linear-gradient(to top, rgba(15, 13, 11, 0.85) 0%, rgba(15, 13, 11, 0.3) 15%, transparent 40%),
+    radial-gradient(ellipse at center, transparent 45%, rgba(15, 13, 11, 0.7) 100%);
+}
+
+/* 필름 질감 (노이즈)
+   - SVG 노이즈를 흑/백 쪽으로 대비를 크게 늘린 뒤(feComponentTransfer)
+   - overlay 블렌딩으로 깔아서 전체 밝기는 거의 그대로 두고 입자만 또렷하게 보이게 함
+     (일반 블렌딩은 어두운 배경을 뿌옇게 띄우고, 대비를 안 늘리면 입자가 거의 안 보임)
+   - 움직임 없이 정적으로 깔림
+   mix-blend-mode는 바깥 레이어에 있어야 함: 안쪽 요소에 두면 등장 애니메이션(opacity) 때문에
+   레이어 안에서만 섞여서 배경과 블렌딩되지 않음 */
+.np-grain-layer {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  mix-blend-mode: overlay;
+  animation: npEffectFadeIn 1.2s ease-out 0.4s both;
+}
+
+.np-grain {
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.7' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='3' intercept='-1'/%3E%3CfeFuncG type='linear' slope='3' intercept='-1'/%3E%3CfeFuncB type='linear' slope='3' intercept='-1'/%3E%3CfeFuncA type='linear' slope='0' intercept='1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url%28%23n%29'/%3E%3C/svg%3E");
+  background-size: 220px 220px;
+  opacity: 0.5;
+}
+
+/* 파티클 효과는 배경 위, 화면 콘텐츠 뒤에 깔림
+   배경(fade-in-bg 1.4s)이 어느 정도 나타난 뒤에 이어서 서서히 나타남 */
+.np-effect-layer {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  animation: npEffectFadeIn 1.2s ease-out 0.6s both;
+}
+
+@keyframes npEffectFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.np-particle-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+/* 표면(앨범 자켓 · LP판 · LP 자리 미니플레이어)에 쌓인 눈 · 튄 빗방울 · 내려앉은 꽃잎
+   콘텐츠 위에 그려야 하므로 앞쪽에 둠 (모달 오버레이 z-index 10000 보다는 아래)
+   쌓이는 것은 모두 표면 윗변보다 위쪽에 그려지므로 미니플레이어(더 높은 z-index)에 가려지지 않음 */
+.np-particle-front-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 9500;
+  pointer-events: none;
+  display: block;
+}
+
+/* 가사 확장 중(html.np-particles-suspended)에는 효과를 페이드아웃하고 쉬게 함
+   쌓인 눈은 페이드가 끝난 뒤 particleSurfaces.js에서 비우고, 축소하면 다시 서서히 나타나 처음부터 쌓임 */
+.np-particle-canvas,
+.np-particle-front-canvas {
+  transition: opacity 0.3s ease;
+}
+
+html.np-particles-suspended .np-particle-canvas,
+html.np-particles-suspended .np-particle-front-canvas {
+  opacity: 0;
+}
