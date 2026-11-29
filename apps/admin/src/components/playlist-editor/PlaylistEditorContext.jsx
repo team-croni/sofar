@@ -118,12 +118,15 @@ export function PlaylistEditorProvider({ children }) {
     if (fetchedPlaylistDetail) {
       const data = fetchedPlaylistDetail;
       const rawTracks = Array.isArray(data.tracks) ? data.tracks : [];
+      // 원래 곡 정보(길이·앨범 이미지·검색어 등)를 그대로 두고 편집에 필요한 값만 맞춘다.
+      // 빼고 저장하면 그 정보가 지워진다
       const normalizedTracks = rawTracks.map((t, idx) => ({
+        ...t,
         id: t.id || `track-${idx}`,
         custom_title: t.custom_title || t.title || '',
         custom_artist: t.custom_artist || t.artist || '',
         youtube_video_id: t.youtube_video_id || t.youtubeId || '',
-        thumbnail: t.thumbnail || t.cover || t.cover_url || '',
+        thumbnail: t.thumbnail || t.artwork || t.cover || t.cover_url || '',
         is_confirmed: true,
       }));
 
