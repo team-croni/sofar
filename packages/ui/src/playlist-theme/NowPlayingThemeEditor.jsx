@@ -1,15 +1,16 @@
 import React from 'react';
 import { Ban, Snowflake, CloudRain, Flower2, Bug, Disc3 } from 'lucide-react';
-import ParticleEffect from '../nowplaying/ParticleEffect';
-import ImageSearchPicker from '../common/ImageSearchPicker';
-import { Checkbox } from '../ui';
+import ParticleEffect from './ParticleEffect';
+import ImageSearchPicker from './ImageSearchPicker';
+import Checkbox from '../Checkbox.jsx';
 import {
   BACKGROUND_MAX_BLUR_PX,
   backgroundFilter,
   THEME_BACKGROUND_PRESETS,
   THEME_EFFECTS,
   THEME_INTENSITIES,
-} from '../../utils/nowPlayingTheme';
+} from './theme';
+import './PlaylistThemeEditor.css';
 
 // 배경 이미지 검색 키워드 (한국어 라벨 → 영어 검색어)
 const THEME_SEARCH_KEYWORDS = [

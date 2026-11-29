@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import ParticleEffect from './ParticleEffect';
+import { ParticleEffect } from '@sofar/ui';
 import { BACKGROUND_MAX_BLUR_PX, backgroundFilter } from '../../utils/nowPlayingTheme';
 import { useAdaptiveTextContrast } from '../../hooks/useAdaptiveTextContrast';
 import { useSettings } from '../../hooks/useSettings';
