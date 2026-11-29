@@ -1,54 +1,74 @@
 import React from 'react';
+import { Eye, EyeOff, ListMusic, Lock, Radio, Save } from 'lucide-react';
 import { Button } from '../ui';
-import { Save } from 'lucide-react';
 import { usePlaylistEditor } from './PlaylistEditorContext';
+import { CATEGORY_LABELS, firstArtworkOf, totalDurationLabel } from './editorUtils';
 
+/** 편집 화면 맨 위: 지금 만드는 플레이리스트 요약(표지·제목·곡 수·공개 상태)과 저장 */
 export default function EditorHeaderBar() {
   const { isUserType, isNew, isSystem, formData, isSaving, handleSubmit, navigate } = usePlaylistEditor();
 
-  const pageHeadingText = isSystem
-    ? `'${formData.title || '장르'}' 실시간 차트 (50곡)`
+  const eyebrow = isSystem
+    ? '시스템 실시간 차트'
     : isUserType
-      ? `'${formData.title || '유저 공유'}' 상세`
-      : (isNew ? '큐레이션 생성' : `'${formData.title || '큐레이션'}' 수정`);
+      ? '유저 공유 플레이리스트'
+      : isNew
+        ? '새 큐레이션'
+        : '큐레이션 수정';
+  const cover = formData.cover || firstArtworkOf(formData.tracks);
+  const duration = totalDurationLabel(formData.tracks);
+  const meta = [
+    !isUserType && !isSystem && CATEGORY_LABELS[formData.category],
+    `${formData.tracks.length}곡`,
+    duration,
+  ].filter(Boolean);
 
   return (
-    <div className="editor-header-bar">
-      <div className="editor-header-left">
-        <h2 className="editor-page-title">
-          {isSystem &&
-            <span>
-              시스템
-            </span>
-          }
-          {pageHeadingText}
-        </h2>
+    <div className="ple-top">
+      <div className="ple-identity">
+        <div className="ple-identity-cover">
+          {cover ? (
+            <img src={cover} alt="" onError={(e) => { e.target.style.visibility = 'hidden'; }} />
+          ) : (
+            <ListMusic size={20} />
+          )}
+        </div>
+        <div className="ple-identity-text">
+          <span className="ple-identity-eyebrow">
+            {isSystem && <Lock size={11} />}
+            {eyebrow}
+          </span>
+          <h2 className={`ple-identity-title ${formData.title.trim() ? '' : 'is-placeholder'}`}>
+            {formData.title.trim() || '제목 없음'}
+          </h2>
+          <div className="ple-identity-meta">
+            <span>{meta.join(' · ')}</span>
+            {isSystem ? (
+              <span className="ple-pill live">
+                <Radio size={11} />
+                실시간
+              </span>
+            ) : (
+              <span className={`ple-pill ${formData.is_active ? 'live' : 'muted'}`}>
+                {formData.is_active ? <Eye size={11} /> : <EyeOff size={11} />}
+                {formData.is_active ? '공개' : '비공개'}
+              </span>
+            )}
+          </div>
+        </div>
       </div>
-      <div className="editor-header-actions">
+
+      <div className="ple-top-actions">
         {isSystem ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => navigate('/curations?category=genre')}
-          >
-            목록으로 돌아가기
+          <Button variant="secondary" size="sm" onClick={() => navigate('/curations?category=genre')}>
+            목록으로
           </Button>
         ) : (
           <>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => navigate('/curations')}
-            >
+            <Button variant="secondary" size="sm" onClick={() => navigate(isUserType ? '/curations?category=user_shared' : '/curations')}>
               취소
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              leadingIcon={<Save size={14} />}
-              loading={isSaving}
-              onClick={handleSubmit}
-            >
+            <Button variant="primary" size="sm" leadingIcon={<Save size={14} />} loading={isSaving} onClick={handleSubmit}>
               저장하기
             </Button>
           </>

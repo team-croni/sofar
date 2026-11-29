@@ -16,6 +16,8 @@ export default function AdminLayout({
   headerActions,
   activeTab: activeTabProp,
   onTabChange,
+  // true면 본문이 화면 높이에 맞춰지고 페이지 대신 안쪽 패널이 스크롤된다 (편집 화면)
+  fill = false,
 }) {
   const { isLoggedIn, login, isRightSidebarOpen } = useAdmin();
   const { showErrorToast, showSuccessToast } = useToast();
@@ -95,12 +97,12 @@ export default function AdminLayout({
         activeTab={currentTab}
         onTabChange={onTabChange}
       />
-      <div className="admin-content-area scrollbar-none">
+      <div className={`admin-content-area scrollbar-none ${fill ? 'is-fill' : ''}`}>
         <AdminHeader pageTitle={pageTitle} breadcrumbs={breadcrumbs}>
           {headerActions}
         </AdminHeader>
 
-        <main className="admin-main">
+        <main className={`admin-main ${fill ? 'is-fill' : ''}`}>
           {children}
         </main>
       </div>
