@@ -12,6 +12,7 @@ import {
 } from '../account/avatar-storage';
 import { ChartService, MismatchReport } from '../chart/chart.service';
 import { SearchService } from '../search/search.service';
+import { sanitizeNowPlayingTheme } from './now-playing-theme';
 
 export class CuratedTrackDto {
   id?: string;
@@ -40,6 +41,8 @@ export class CuratedPlaylistDto {
   source?: string;
   external_id?: string | null;
   external_revision?: string | null;
+  /** Now Playing 테마 (배경·효과). null이면 기본 화면 */
+  now_playing_theme?: Record<string, unknown> | null;
 }
 
 /**
@@ -224,6 +227,9 @@ export class AdminService {
       created_at: now,
       updated_at: now,
     };
+    // 기본 테마면 열을 보내지 않는다 (마이그레이션 전 DB에서도 만들 수 있게)
+    const theme = sanitizeNowPlayingTheme(data.now_playing_theme);
+    if (theme) (body as Record<string, unknown>).now_playing_theme = theme;
 
     try {
       this.logger.log(
@@ -283,6 +289,10 @@ export class AdminService {
       body.display_order = data.display_order;
     if (data.is_active !== undefined) body.is_active = data.is_active;
     if (data.tracks !== undefined) body.tracks = data.tracks;
+    if (data.now_playing_theme !== undefined) {
+      const theme = sanitizeNowPlayingTheme(data.now_playing_theme);
+      if (theme !== undefined) body.now_playing_theme = theme;
+    }
 
     try {
       const response = await fetch(
@@ -499,14 +509,19 @@ export class AdminService {
 
     try {
       let pl: any = null;
-      const response = await fetch(
-        `${url}/rest/v1/playlists?id=eq.${encodeURIComponent(id)}&select=id,user_id,title,cover_url,is_public,created_at,author,tracks(id,custom_title,custom_artist,youtube_video_id,sequence)`,
-        { headers },
-      );
-
-      if (response.ok) {
-        const rows = await response.json();
-        if (rows && rows.length > 0) pl = rows[0];
+      // now_playing_theme 열이 없는 DB에서도 읽히도록 실패하면 그 열을 빼고 다시 읽는다
+      const base =
+        'id,user_id,title,cover_url,is_public,created_at,author,tracks(id,custom_title,custom_artist,youtube_video_id,sequence)';
+      for (const select of [`${base},now_playing_theme`, base]) {
+        const response = await fetch(
+          `${url}/rest/v1/playlists?id=eq.${encodeURIComponent(id)}&select=${select}`,
+          { headers },
+        );
+        if (response.ok) {
+          const rows = await response.json();
+          if (rows && rows.length > 0) pl = rows[0];
+          break;
+        }
       }
 
       if (!pl) return null;
@@ -546,6 +561,7 @@ export class AdminService {
       is_public: boolean;
       is_active: boolean;
       cover_url: string;
+      now_playing_theme: Record<string, unknown> | null;
     }>,
   ): Promise<any | null> {
     const { url } = this.getSupabaseConfig();
@@ -556,6 +572,10 @@ export class AdminService {
       if (data.title !== undefined) updatePayload.title = data.title;
       if (data.cover_url !== undefined)
         updatePayload.cover_url = data.cover_url;
+      if (data.now_playing_theme !== undefined) {
+        const theme = sanitizeNowPlayingTheme(data.now_playing_theme);
+        if (theme !== undefined) updatePayload.now_playing_theme = theme;
+      }
 
       // 유저 플레이리스트 노출 상태의 DB 컬럼은 is_public 이 기본값
       if (data.is_public !== undefined) {
