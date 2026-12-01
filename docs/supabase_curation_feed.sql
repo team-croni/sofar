@@ -54,7 +54,7 @@ ALTER TABLE public.curation_feed_settings ENABLE ROW LEVEL SECURITY;
 -- 단일 행: 발신자가 전송할 때마다 통째로 바꾼다
 CREATE TABLE IF NOT EXISTS public.curation_feed_catalog (
   id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
-  entries JSONB NOT NULL DEFAULT '[]'::jsonb,       -- [{ key, title, category, support, sendableTracks, ready, reason, supported }]
+  entries JSONB NOT NULL DEFAULT '[]'::jsonb,       -- [{ key, label, title, category, support, sendableTracks, ready, reason, taggedTracks }]
   basis JSONB NOT NULL DEFAULT '{}'::jsonb,         -- 발신자가 평가에 쓴 기준 (trackCount, minTracks …)
   generated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   received_at TIMESTAMPTZ NOT NULL DEFAULT now(),
