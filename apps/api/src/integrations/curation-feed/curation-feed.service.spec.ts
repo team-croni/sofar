@@ -28,10 +28,11 @@ function makeRepo(opts: {
     saveCatalog: jest.fn().mockResolvedValue(undefined),
     updateFeedPlaylists: jest.fn(async (ids: string[]) => ids),
     deleteFeedPlaylists: jest.fn(async () => []),
-    createRequests: jest.fn(async (keys: string[]) =>
+    createRequests: jest.fn(async (keys: string[], options = {}) =>
       keys.map((key, i) => ({
         id: `r${i}`,
         key,
+        options,
         status: 'pending' as const,
         playlistId: null,
         reason: null,
@@ -355,7 +356,7 @@ describe('curation feed catalog', () => {
         key: 'situation:work',
         label: 'situation:work',
         title: '업무용',
-        category: 'situation',
+        category: 'theme',
         support: 5,
         sendableTracks: 20,
         ready: true,
@@ -490,6 +491,39 @@ describe('외부 피드 카테고리 선택·생성 상한·일괄 처리', () =
       'genre:ballad',
     ]);
     await expect(service.createRequests([])).rejects.toThrow();
+  });
+
+  it('세부 조건은 표준화해서 모든 요청에 붙인다', async () => {
+    const repo = makeRepo({});
+    const service = new CurationFeedService(repo, makeMatcher() as any);
+    await service.createRequests(['genre:ballad', 'genre:rnb'], {
+      yearFrom: 2012,
+      yearTo: 2005,
+      region: 'domestic',
+      popularity: 'unknown',
+      trackCount: 999,
+      excludeTags: ['genre:ost', 'bad', 'genre:ost'],
+      onlyArtists: ['  아이유 ', ''],
+      extra: 'drop',
+    });
+    expect(repo.createRequests).toHaveBeenCalledWith(
+      ['genre:ballad', 'genre:rnb'],
+      {
+        yearFrom: 2005,
+        yearTo: 2012,
+        region: 'domestic',
+        trackCount: 50,
+        excludeTags: ['genre:ost'],
+        onlyArtists: ['아이유'],
+      },
+    );
+  });
+
+  it('조건이 비어 있으면 키만 넘긴다', async () => {
+    const repo = makeRepo({});
+    const service = new CurationFeedService(repo, makeMatcher() as any);
+    await service.createRequests(['genre:ballad'], { region: 'mars' });
+    expect(repo.createRequests).toHaveBeenCalledWith(['genre:ballad']);
   });
 
   it('한 번에 새로 만드는 수를 넘으면 다음 전송으로 미룬다', async () => {

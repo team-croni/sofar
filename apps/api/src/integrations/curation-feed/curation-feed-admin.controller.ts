@@ -117,7 +117,10 @@ export class CurationFeedAdminController {
     return { success: true, ...result };
   }
 
-  /** 바로 만들기: 태그(또는 조합)마다 새 플레이리스트 한 편을 요청한다. body: { keys: string[] } */
+  /**
+   * 바로 만들기: 태그(또는 조합)마다 새 플레이리스트 한 편을 요청한다.
+   * body: { keys: string[], options?: FeedRequestOptions } — options는 모든 키에 같이 적용된다.
+   */
   @Post('requests')
   async createRequests(
     @Body() body: unknown,
@@ -127,7 +130,12 @@ export class CurationFeedAdminController {
         ? ((body as any).keys as unknown[])
         : [];
     try {
-      return { success: true, data: await this.service.createRequests(keys) };
+      const options =
+        body && typeof body === 'object' ? (body as any).options : undefined;
+      return {
+        success: true,
+        data: await this.service.createRequests(keys, options),
+      };
     } catch (e: any) {
       throw new BadRequestException(e?.message || '요청을 만들지 못했습니다.');
     }

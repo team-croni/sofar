@@ -1,3 +1,4 @@
+import { seasonOf } from '../chart/season';
 import {
   BadRequestException,
   Injectable,
@@ -24,9 +25,14 @@ export class CuratedTrackDto {
   searchQuery?: string;
 }
 
+/** 상황 분류는 테마로 합쳤다. 장르가 아니면 모두 테마로 저장한다 (예전 'situation' 요청 포함) */
+function normalizeCategory(category?: string): 'theme' | 'genre' {
+  return category === 'genre' ? 'genre' : 'theme';
+}
+
 export class CuratedPlaylistDto {
   id?: string;
-  category: 'theme' | 'situation' | 'genre';
+  category: 'theme' | 'genre';
   category_label?: string;
   title: string;
   subtitle?: string;
@@ -39,6 +45,9 @@ export class CuratedPlaylistDto {
   tracks?: CuratedTrackDto[];
   /** 'admin' | 'curation_feed' (외부 큐레이션 피드로 받은 플레이리스트) */
   source?: string;
+  /** 계절·기념일 노출 기간 (매년 반복, 'MM-DD'). 둘 다 있어야 기간으로 본다. 빈 값이면 항상 노출 */
+  season_start?: string | null;
+  season_end?: string | null;
   external_id?: string | null;
   external_revision?: string | null;
   /** Now Playing 테마 (배경·효과). null이면 기본 화면 */
@@ -164,7 +173,13 @@ export class AdminService {
     }
 
     const systemGenrePlaylists = await this.getSystemGenrePlaylists();
-    return [...systemGenrePlaylists, ...dbPlaylists];
+    return [
+      ...systemGenrePlaylists,
+      ...dbPlaylists.map((row) => ({
+        ...row,
+        category: normalizeCategory(row.category),
+      })),
+    ];
   }
 
   /** 단일 플레이리스트 상세 조회 */
@@ -191,7 +206,7 @@ export class AdminService {
 
       const rows = await response.json();
       if (!rows || rows.length === 0) return null;
-      return rows[0];
+      return { ...rows[0], category: normalizeCategory(rows[0].category) };
     } catch (error: any) {
       this.logger.error(
         `[Admin] Get playlist error: ${error?.message || error}`,
@@ -209,12 +224,13 @@ export class AdminService {
 
     // ID가 없으면 자동 생성
     const rawId = data.id && data.id.trim() ? data.id.trim() : '';
-    const id = rawId || `sofar-${data.category || 'theme'}-${Date.now()}`;
+    const category = normalizeCategory(data.category);
+    const id = rawId || `sofar-${category}-${Date.now()}`;
     const now = new Date().toISOString();
 
     const body = {
       id,
-      category: data.category || 'theme',
+      category,
       category_label: data.category_label || 'sofar',
       title: data.title,
       subtitle: data.subtitle || '',
@@ -230,6 +246,14 @@ export class AdminService {
     // 기본 테마면 열을 보내지 않는다 (마이그레이션 전 DB에서도 만들 수 있게)
     const theme = sanitizeNowPlayingTheme(data.now_playing_theme);
     if (theme) (body as Record<string, unknown>).now_playing_theme = theme;
+    // 노출 기간도 정했을 때만 보낸다 (기간 열을 추가하기 전 DB에서도 만들 수 있게)
+    const season = seasonOf(data.season_start, data.season_end);
+    if (season) {
+      Object.assign(body, {
+        season_start: season.start,
+        season_end: season.end,
+      });
+    }
 
     try {
       this.logger.log(
@@ -277,7 +301,14 @@ export class AdminService {
       updated_at: new Date().toISOString(),
     };
 
-    if (data.category !== undefined) body.category = data.category;
+    if (data.category !== undefined)
+      body.category = normalizeCategory(data.category);
+    // 노출 기간: 둘 다 맞는 형식이면 저장, 하나라도 비었거나 틀리면 기간을 지운다 (항상 노출)
+    if (data.season_start !== undefined || data.season_end !== undefined) {
+      const season = seasonOf(data.season_start, data.season_end);
+      body.season_start = season?.start ?? null;
+      body.season_end = season?.end ?? null;
+    }
     if (data.category_label !== undefined)
       body.category_label = data.category_label;
     if (data.title !== undefined) body.title = data.title;

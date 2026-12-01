@@ -104,11 +104,6 @@ export default function AdminSidebar({
       count: displayCounts.theme,
     },
     {
-      id: 'situation',
-      label: '상황별 큐레이션',
-      count: displayCounts.situation,
-    },
-    {
       id: 'genre',
       label: '장르별 큐레이션',
       count: displayCounts.genre,

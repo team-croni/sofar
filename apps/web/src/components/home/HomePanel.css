@@ -19,7 +19,8 @@
 /* 하단 콘텐츠는 하나의 그리드로 묶어 같은 행에 안정적으로 배치 */
 .home-bottom-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(300px, 0.75fr);
+  /* 왼쪽 조금 넓게: 플레이리스트(카드 그리드) · 오른쪽: 실시간 인기 순위(한 줄 목록) */
+  grid-template-columns: minmax(0, 1.1fr) minmax(300px, 0.9fr);
   gap: 2rem;
   align-items: start;
   min-width: 0;
@@ -32,12 +33,11 @@
   min-width: 0;
 }
 
-.home-bottom-layout.has-popular > .home-section--popular {
+.home-bottom-layout.has-popular > .home-section--recommended {
   grid-column: 1;
-  order: -1;
 }
 
-.home-bottom-layout.has-popular > .home-section--recommended {
+.home-bottom-layout.has-popular > .home-section--popular {
   grid-column: 2;
 }
 
@@ -447,7 +447,7 @@
   width: 100%;
 }
 
-/* 카테고리 필터 탭 (장르/테마/상황) */
+/* 카테고리 필터 탭 (추천/장르/테마) */
 .category-filter-tabs {
   display: flex;
   align-items: center;
@@ -529,7 +529,7 @@
 .home-panel-container .ranked-list > :nth-child(9) { --enter-i: 8; }
 .home-panel-container .ranked-list > :nth-child(10) { --enter-i: 9; }
 
-/* sofar 플레이리스트: 카드가 왼쪽 위부터 하나씩. 처음 진입과 탭(장르/테마/상황) 전환 때 모두 적용
+/* 플레이리스트: 카드가 왼쪽 위부터 하나씩. 처음 진입과 탭(추천/장르/테마) 전환 때 모두 적용
    (화면 밖 카드는 지연을 묶어 전체가 0.4초 안에 끝나게 함) */
 .home-section--recommended .playlist-folder-grid > * {
   animation: pageEnterUp 0.45s var(--page-enter-ease) backwards;
@@ -564,45 +564,71 @@ html.reduce-motion .home-section--recommended .playlist-folder-grid > * {
   }
 }
 
-/* ── 취향 저격 추천 (홈 하단 그리드) ── */
-.foryou-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-  gap: 1.75rem 1.25rem;
+/* ── 취향 저격 추천 (홈 하단: 목록마다 가로 스크롤 한 줄) ── */
+.foryou-shelves {
+  display: flex;
+  flex-direction: column;
+  gap: 3rem; /* 홈 섹션 사이 간격과 같게 */
   min-width: 0;
 }
 
-/* ── 취향 저격 추천: 카드가 순서대로 나타남 ──
-   섹션이 보이기 전에는 숨겨 두고(pending), 보이면 앞 8개는 하나씩, 나머지는 8번째와 함께 */
-.foryou-grid.is-reveal-pending > * {
+.foryou-shelf {
+  min-width: 0;
+}
+
+/* 가로 줄 안의 노래·플레이리스트 카드는 너비를 고정 */
+.foryou-shelf-card {
+  flex-shrink: 0;
+  width: 160px;
+}
+
+/* ── 카드가 순서대로 나타남 ──
+   목록마다 따로: 스크롤해서 그 목록이 화면에 들어오기 전에는 숨겨 두고(pending),
+   보이면 제목(버튼 포함)이 먼저 떠오르고, 이어서 카드가 앞 7개는 하나씩, 나머지는 7번째와 함께 */
+.foryou-shelf.is-reveal-pending .section-header,
+.foryou-shelf.is-reveal-pending .h-scroll-track > * {
   opacity: 0;
 }
 
-.foryou-grid.is-revealing > * {
-  animation: pageEnterUp 0.45s var(--page-enter-ease) backwards;
-  animation-delay: calc(40ms + min(var(--enter-i, 7), 7) * 30ms);
+.foryou-shelf.is-revealing .section-header {
+  animation: pageEnterUp var(--page-enter-dur) var(--page-enter-ease) backwards;
 }
-.foryou-grid.is-revealing > :nth-child(1) { --enter-i: 0; }
-.foryou-grid.is-revealing > :nth-child(2) { --enter-i: 1; }
-.foryou-grid.is-revealing > :nth-child(3) { --enter-i: 2; }
-.foryou-grid.is-revealing > :nth-child(4) { --enter-i: 3; }
-.foryou-grid.is-revealing > :nth-child(5) { --enter-i: 4; }
-.foryou-grid.is-revealing > :nth-child(6) { --enter-i: 5; }
-.foryou-grid.is-revealing > :nth-child(7) { --enter-i: 6; }
-.foryou-grid.is-revealing > :nth-child(8) { --enter-i: 7; }
 
-html.reduce-motion .foryou-grid.is-reveal-pending > *,
-html.reduce-motion .foryou-grid.is-revealing > * {
+.foryou-shelf.is-revealing .h-scroll-track > * {
+  animation: pageEnterUp 0.45s var(--page-enter-ease) backwards;
+  animation-delay: calc(90ms + min(var(--enter-i, 6), 6) * 45ms);
+}
+.foryou-shelf.is-revealing .h-scroll-track > :nth-child(1) { --enter-i: 0; }
+.foryou-shelf.is-revealing .h-scroll-track > :nth-child(2) { --enter-i: 1; }
+.foryou-shelf.is-revealing .h-scroll-track > :nth-child(3) { --enter-i: 2; }
+.foryou-shelf.is-revealing .h-scroll-track > :nth-child(4) { --enter-i: 3; }
+.foryou-shelf.is-revealing .h-scroll-track > :nth-child(5) { --enter-i: 4; }
+.foryou-shelf.is-revealing .h-scroll-track > :nth-child(6) { --enter-i: 5; }
+
+html.reduce-motion .foryou-shelf.is-reveal-pending .section-header,
+html.reduce-motion .foryou-shelf.is-revealing .section-header,
+html.reduce-motion .foryou-shelf.is-reveal-pending .h-scroll-track > *,
+html.reduce-motion .foryou-shelf.is-revealing .h-scroll-track > * {
   opacity: 1;
   animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .foryou-grid.is-reveal-pending > *,
-  .foryou-grid.is-revealing > * {
+  .foryou-shelf.is-reveal-pending .section-header,
+  .foryou-shelf.is-revealing .section-header,
+  .foryou-shelf.is-reveal-pending .h-scroll-track > *,
+  .foryou-shelf.is-revealing .h-scroll-track > * {
     opacity: 1;
     animation: none;
   }
+}
+
+/* 로딩 중 줄: 실제 가로 줄과 같은 간격, 넘치는 카드는 잘라 낸다 */
+.foryou-skeleton-row {
+  display: flex;
+  gap: 1.5rem;
+  overflow: hidden;
+  padding-bottom: 0.75rem;
 }
 
 /* ── 취향 저격 추천 로딩 스켈레톤 (실제 카드와 같은 크기) ── */

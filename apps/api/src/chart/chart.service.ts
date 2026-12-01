@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { SeasonWindow, isInSeason, seasonOf } from './season';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -24,7 +25,8 @@ export interface ChartTrack {
 
 export interface CategoryPlaylist {
   id: string;
-  category: 'genre' | 'theme' | 'situation';
+  /** 예전 'situation'(상황) 행은 읽을 때 'theme'으로 바꾼다 */
+  category: 'genre' | 'theme';
   categoryLabel: string;
   title: string;
   subtitle: string;
@@ -35,6 +37,8 @@ export interface CategoryPlaylist {
   tracks: ChartTrack[];
   /** 관리자가 정한 Now Playing 테마 (배경·효과). 없으면 기본 화면 */
   now_playing_theme?: Record<string, unknown> | null;
+  /** 계절·기념일 큐레이션의 노출 기간 (매년 반복, 'MM-DD'). 기간 밖에는 목록에서 빠진다 */
+  season?: SeasonWindow | null;
 }
 
 export interface MismatchLogItem {
@@ -345,7 +349,12 @@ export class ChartService implements OnModuleInit {
       Authorization: `Bearer ${key}`,
       Accept: 'application/json',
     };
-    for (const select of [`${base},now_playing_theme`, base]) {
+    // 나중에 추가한 열(now_playing_theme, 노출 기간)이 아직 없는 DB에서도 목록이 비지 않게 차례로 줄여 읽는다
+    for (const select of [
+      `${base},now_playing_theme,season_start,season_end`,
+      `${base},now_playing_theme`,
+      base,
+    ]) {
       const response = await fetch(
         `${url}/rest/v1/curated_playlists?${filter}&order=display_order.asc&select=${select}`,
         { headers },
@@ -353,7 +362,10 @@ export class ChartService implements OnModuleInit {
       if (response.ok)
         return (await response.json()) as Array<Record<string, unknown>>;
       const text = await response.text().catch(() => '');
-      if (!(response.status === 400 && text.includes('now_playing_theme'))) {
+      if (!(
+        response.status === 400 &&
+        /now_playing_theme|season_start|season_end/.test(text)
+      )) {
         this.logger.warn(
           `[Curation] Curated playlist fetch failed: HTTP ${response.status}`,
         );
@@ -382,13 +394,19 @@ export class ChartService implements OnModuleInit {
     try {
       const rows = await this.fetchCuratedRows('is_active=eq.true');
       if (!rows) return [];
-      return rows.map((row) => {
+      const now = Date.now();
+      // 노출 기간이 있는 플레이리스트(크리스마스 등)는 기간 안에만 보여 준다
+      const inSeason = rows.filter((row) => {
+        const season = seasonOf(row.season_start, row.season_end);
+        return !season || isInSeason(season, now);
+      });
+      return inSeason.map((row) => {
         const tracks = Array.isArray(row.tracks)
           ? (row.tracks as ChartTrack[])
           : [];
         return {
           id: String(row.id),
-          category: row.category === 'situation' ? 'situation' : 'theme',
+          category: row.category === 'genre' ? 'genre' : 'theme',
           categoryLabel: String(row.category_label || 'sofar'),
           title: String(row.title || ''),
           subtitle: String(row.subtitle || ''),
@@ -398,6 +416,7 @@ export class ChartService implements OnModuleInit {
           trackCount: tracks.length,
           tracks,
           now_playing_theme: ChartService.themeOf(row),
+          season: seasonOf(row.season_start, row.season_end),
         };
       });
     } catch (error: any) {
@@ -3063,7 +3082,7 @@ export class ChartService implements OnModuleInit {
           : [];
         return {
           id: String(row.id),
-          category: category as 'genre' | 'theme' | 'situation',
+          category: category === 'genre' ? 'genre' : 'theme',
           categoryLabel: String(row.category_label || 'sofar'),
           title: String(row.title || ''),
           subtitle: String(row.subtitle || ''),
@@ -3084,7 +3103,7 @@ export class ChartService implements OnModuleInit {
   }
 
   /**
-   * 관리자가 DB에 확정해 둔 테마/상황 큐레이션 플레이리스트만 제공한다.
+   * 관리자가 DB에 확정해 둔 테마 큐레이션 플레이리스트만 제공한다 (예전 상황 분류 포함).
    * 기존의 Last.fm/시드 기반 외부 후보 생성은 제거되었으며,
    * 모든 큐레이션은 관리자 페이지(/admin)에서 직접 관리한다.
    */

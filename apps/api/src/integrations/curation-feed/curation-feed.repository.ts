@@ -5,6 +5,7 @@ import {
   FeedCatalog,
   FeedCategoryEntry,
   FeedRequest,
+  FeedRequestOptions,
   FeedSettings,
 } from './curation-feed.types';
 
@@ -28,6 +29,7 @@ export interface FeedPlaylistRow {
 interface RequestRow {
   id: string;
   category_key: string;
+  options?: FeedRequestOptions | null;
   status: FeedRequest['status'];
   playlist_id: string | null;
   reason: string | null;
@@ -39,6 +41,7 @@ interface RequestRow {
 const toRequest = (r: RequestRow): FeedRequest => ({
   id: r.id,
   key: r.category_key,
+  options: r.options ?? {},
   status: r.status,
   playlistId: r.playlist_id,
   reason: r.reason,
@@ -237,11 +240,17 @@ export class CurationFeedRepository {
 
   // ───────── 관리자 "만들기" 요청 ─────────
 
-  async createRequests(keys: string[]): Promise<FeedRequest[]> {
+  /** 키마다 요청 하나. 세부 조건이 있으면 모든 요청에 같이 붙인다 */
+  async createRequests(
+    keys: string[],
+    options: FeedRequestOptions = {},
+  ): Promise<FeedRequest[]> {
+    // 조건이 없으면 options 열을 보내지 않는다 (열을 추가하기 전 DB에서도 기존 요청은 그대로 된다)
+    const extra = Object.keys(options).length ? { options } : {};
     const res = await supabaseRest<RequestRow[]>('curation_feed_requests', {
       method: 'POST',
       headers: { Prefer: 'return=representation' },
-      body: JSON.stringify(keys.map((k) => ({ category_key: k }))),
+      body: JSON.stringify(keys.map((k) => ({ category_key: k, ...extra }))),
     });
     if (!res.ok || !res.data)
       throw new FeedStorageError(res.error || 'request create failed');

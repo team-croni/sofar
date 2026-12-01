@@ -521,7 +521,6 @@ export function AdminProvider({ children }) {
     return {
     all: visible.length,
     theme: visible.filter((p) => p.category === 'theme').length,
-    situation: visible.filter((p) => p.category === 'situation').length,
     genre: visible.filter((p) => p.category === 'genre').length,
     feed: visible.filter((p) => p.source === 'curation_feed').length,
     feed_pending: visible.filter((p) => p.source === 'curation_feed' && !p.is_active).length,

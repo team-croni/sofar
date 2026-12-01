@@ -128,7 +128,7 @@ USING (
 ```sql
 CREATE TABLE public.curated_playlists (
     id TEXT PRIMARY KEY,
-    category TEXT NOT NULL CHECK (category IN ('genre', 'theme', 'situation')),
+    category TEXT NOT NULL CHECK (category IN ('genre', 'theme')),
     category_label TEXT NOT NULL,
     title TEXT NOT NULL,
     subtitle TEXT,
@@ -214,7 +214,7 @@ sofar/
 
 ### 4.4. 감상 기록 수집 및 추천 엔진 (`listeningTelemetry.js`, `apps/api/src/listening/`)
 - **수집**: `listeningTelemetry.js`가 곡 하나의 재생 세션을 추적하고(재생 중인 시간만 누적), 끝날 때 `POST /api/events/play`로 보냅니다. 재생 시작 방식은 `markNextPlayTrigger`로 표시합니다.
-- **추천**: `GET /api/recommend/home`이 감상 기록·즐겨찾기·플레이리스트로 취향 프로필을 만들고, `recommend.engine.ts`(순수 함수, `hybrid-v1`)가 함께 담긴 곡·비슷한 곡(Last.fm)·아티스트 취향·인기도로 점수를 매깁니다.
+- **추천**: `GET /api/recommend/home`이 감상 기록·즐겨찾기·플레이리스트로 취향 프로필을 만들고, `recommend.engine.ts`(순수 함수, `hybrid-v1`)가 함께 담긴 곡·비슷한 곡(Deezer 아티스트 라디오)·아티스트 취향·인기도로 점수를 매깁니다.
 - 상세: [`docs/recommendation-spec.md`](docs/recommendation-spec.md)
 
 ### 4.5. 외부 큐레이션 피드 (`apps/api/src/integrations/curation-feed/`)

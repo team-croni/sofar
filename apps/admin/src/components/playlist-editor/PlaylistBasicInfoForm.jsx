@@ -32,7 +32,6 @@ export default function PlaylistBasicInfoForm() {
               onChange={(e) => handleChange('category', e.target.value)}
               options={[
                 { value: 'theme', label: '테마' },
-                { value: 'situation', label: '상황' },
                 { value: 'genre', label: '장르' },
               ]}
             />
@@ -43,6 +42,25 @@ export default function PlaylistBasicInfoForm() {
               onChange={(e) => handleChange('category_label', e.target.value)}
             />
           </div>
+
+          {formData.category === 'theme' && (
+            <div className="ple-field-row">
+              <Input
+                label="노출 시작 (MM-DD)"
+                placeholder="예: 12-01"
+                value={formData.season_start || ''}
+                onChange={(e) => handleChange('season_start', e.target.value)}
+                helperText="계절·기념일 플레이리스트만 입력합니다. 비우면 항상 노출됩니다."
+              />
+              <Input
+                label="노출 종료 (MM-DD)"
+                placeholder="예: 12-26"
+                value={formData.season_end || ''}
+                onChange={(e) => handleChange('season_end', e.target.value)}
+                helperText="매년 반복됩니다. 기간 중에는 홈 추천에 별도 목록으로도 보입니다."
+              />
+            </div>
+          )}
 
           <div className="ple-field-row">
             <Input

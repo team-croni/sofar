@@ -306,3 +306,191 @@ describe('recommend.engine signals', () => {
     );
   });
 });
+
+describe('recommend.engine shelves', () => {
+  const iu = ['좋은 날', '밤편지', '라일락', 'Blueming', '에잇', 'celebrity'];
+  const seedKey = trackKeyOf(t('좋은 날', 'IU'));
+  const shelfInput = (over: Partial<EngineInput> = {}) =>
+    base({
+      playlists: [
+        {
+          id: 'iu-best',
+          kind: 'curated',
+          title: 'IU 베스트',
+          tracks: iu.map((title) => t(title, 'IU')),
+        },
+        ...playlists,
+      ],
+      popular: ['P1', 'P2', 'P3', 'P4', 'P5'].map((title, i) =>
+        t(title, `Pop${i}`),
+      ),
+      ...over,
+    });
+  const history = [
+    {
+      track_key: seedKey,
+      title: '좋은 날',
+      artist: 'IU',
+      listened_sec: 230,
+      completion: 1,
+      end_reason: 'ended',
+      trigger: 'search',
+      started_at: daysAgo(0),
+    },
+  ];
+  const similar = [
+    {
+      seedKey,
+      tracks: ['S1', 'S2', 'S3', 'S4', 'S5'].map((title, i) => ({
+        ...t(title, `Sim${i}`),
+        match: 1 - i * 0.1,
+      })),
+    },
+  ];
+
+  it('orders artist, similar, then the rest for listeners with history', () => {
+    const out = recommend(shelfInput({ history, similar }));
+    const titles = out.shelves.map((s) => s.title);
+    expect(titles[0]).toBe('자주 듣는 IU의 곡');
+    expect(titles[1]).toBe("'좋은 날'과 비슷한 곡");
+    expect(titles).toContain('지금 sofar에서 인기');
+
+    // 모든 목록 항목은 items에 있고, 곡은 목록끼리 겹치지 않는다
+    const ids = new Set([...out.items, ...out.shelfItems].map((i) => i.id));
+    const seen = new Set<string>();
+    for (const shelf of out.shelves) {
+      expect(shelf.itemIds.length).toBeGreaterThan(0);
+      for (const id of shelf.itemIds) {
+        expect(ids.has(id)).toBe(true);
+        if (shelf.type === 'track') {
+          expect(seen.has(id)).toBe(false);
+          seen.add(id);
+        }
+      }
+    }
+    // 이미 들은 곡은 아티스트 목록 뒤쪽으로
+    const artistShelf = out.shelves[0].itemIds;
+    expect(artistShelf[artistShelf.length - 1]).toBe(`track:${seedKey}`);
+  });
+
+  it('starts with popular tracks when there is no history', () => {
+    const out = recommend(shelfInput());
+    expect(out.shelves[0]).toMatchObject({ id: 'popular', type: 'track' });
+    expect(out.shelves.some((s) => s.id.startsWith('artist:'))).toBe(false);
+  });
+
+  it('puts only listener-shared playlists in the listeners shelf', () => {
+    const out = recommend(shelfInput({ history, similar }));
+    const listeners = out.shelves.find((s) => s.id === 'listeners');
+    expect(listeners).toMatchObject({ type: 'playlist' });
+    // sofar가 만든 플레이리스트(curated)와 내 플레이리스트는 빠진다
+    expect(listeners?.itemIds).toEqual(['shared:fresh']);
+    expect(out.shelves.filter((s) => s.type === 'playlist')).toHaveLength(1);
+  });
+
+  it('puts an in-season playlist right after the top artist', () => {
+    const xmas: CandidatePlaylist = {
+      id: 'xmas',
+      kind: 'curated',
+      title: '크리스마스 분위기',
+      season: { start: '12-01', end: '12-26' },
+      tracks: [
+        t('Last Christmas', 'Wham!'),
+        t('All I Want', 'Mariah'),
+        t('Snowman', 'Sia'),
+        t('Santa Tell Me', 'Ariana'),
+        t('겨울 캐럴', 'IU'),
+      ],
+    };
+    const input = shelfInput({ history, similar });
+    const out = recommend({ ...input, playlists: [xmas, ...input.playlists] });
+    expect(out.shelves[1]).toMatchObject({
+      id: 'season:xmas',
+      title: '크리스마스 분위기',
+      type: 'track',
+    });
+    const season = out.shelves[1].itemIds;
+    // 자주 듣는 IU가 부른 곡은 아티스트 목록에 먼저 들어가 계절 목록에서는 빠진다
+    expect(season).not.toContain(`track:${trackKeyOf(t('겨울 캐럴', 'IU'))}`);
+    expect(season).toHaveLength(4);
+  });
+
+  it('builds an automatic occasion shelf from catalog titles and tag tracks', () => {
+    const input = shelfInput({ history, similar });
+    const out = recommend({
+      ...input,
+      playlists: [
+        {
+          id: 'winter-kr',
+          kind: 'curated',
+          title: '국내 겨울',
+          tracks: [t('크리스마스니까', '성시경'), t('징글벨', '키즈')],
+        },
+        ...input.playlists,
+      ],
+      occasions: [
+        {
+          id: 'christmas',
+          title: '크리스마스 곡',
+          keywords: ['christmas', '크리스마스'],
+          tracks: [
+            t('Last Christmas', 'Wham!'),
+            t('All I Want for Christmas Is You', 'Mariah Carey'),
+            t('Santa Tell Me', 'Ariana Grande'),
+          ],
+        },
+      ],
+    });
+    const shelf = out.shelves.find((s) => s.id === 'season:christmas');
+    expect(shelf).toMatchObject({ title: '크리스마스 곡', type: 'track' });
+    expect(out.shelves.indexOf(shelf!)).toBe(1);
+    // sofar에 있는 국내 곡(제목 일치)이 태그 인기곡보다 먼저
+    expect(shelf!.itemIds[0]).toBe(
+      `track:${trackKeyOf(t('크리스마스니까', '성시경'))}`,
+    );
+    expect(shelf!.itemIds).toHaveLength(4);
+  });
+
+  it('fills the similar shelf from shared playlists when there is no external data', () => {
+    const out = recommend(
+      shelfInput({
+        history,
+        playlists: [
+          {
+            id: 'mix-with-seed',
+            kind: 'shared',
+            title: '감성 모음',
+            tracks: [
+              t('좋은 날', 'IU'),
+              t('A1', 'Band1'),
+              t('A2', 'Band2'),
+              t('A3', 'Band3'),
+              t('A4', 'Band4'),
+            ],
+          },
+          ...playlists,
+        ],
+      }),
+    );
+    const shelf = out.shelves.find((s) => s.id === `similar:${seedKey}`);
+    expect(shelf?.title).toBe("'좋은 날'과 비슷한 곡");
+    expect(shelf?.itemIds).toContain(`track:${trackKeyOf(t('A1', 'Band1'))}`);
+  });
+
+  it('shows at most five song shelves', () => {
+    const out = recommend(shelfInput({ history, similar }));
+    expect(
+      out.shelves.filter((s) => s.type === 'track').length,
+    ).toBeLessThanOrEqual(5);
+  });
+
+  it('skips shelves that would be too short', () => {
+    const out = recommend(
+      shelfInput({
+        history,
+        similar: [{ seedKey, tracks: similar[0].tracks.slice(0, 2) }],
+      }),
+    );
+    expect(out.shelves.some((s) => s.id.startsWith('similar:'))).toBe(false);
+  });
+});
