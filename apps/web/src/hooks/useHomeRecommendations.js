@@ -32,6 +32,8 @@ async function fetchRecommendations(accessToken) {
     algo: json.algo,
     personalized: Boolean(json.personalized),
     items: Array.isArray(json.items) ? json.items : [],
+    // 홈에 보여 줄 목록 (제목 + 항목 id). 예전 서버 응답에는 없을 수 있다
+    shelves: Array.isArray(json.shelves) ? json.shelves : [],
   };
 }
 
@@ -95,6 +97,7 @@ export function useHomeRecommendations() {
   return {
     data: query.data,
     items: query.data?.items || [],
+    shelves: query.data?.shelves || [],
     personalized: query.data ? Boolean(query.data.personalized) : readCachedPersonalized(),
     // 로그인 토큰을 기다리는 동안(요청 전)도 로딩으로 본다
     isLoading: query.isPending && !query.isError,

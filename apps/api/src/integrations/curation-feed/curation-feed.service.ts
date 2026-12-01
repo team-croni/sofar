@@ -47,7 +47,6 @@ export type FeedBulkAction = 'publish' | 'remove';
 const CATEGORY_LABELS: Record<FeedPlaylist['category'], string> = {
   genre: '장르별',
   theme: '테마별',
-  situation: '상황별',
 };
 
 /** externalId → curated_playlists.id (읽기 쉬운 앞부분 + 충돌 방지용 해시) */

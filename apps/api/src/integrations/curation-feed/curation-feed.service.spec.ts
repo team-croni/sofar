@@ -356,7 +356,7 @@ describe('curation feed catalog', () => {
         key: 'situation:work',
         label: 'situation:work',
         title: '업무용',
-        category: 'situation',
+        category: 'theme',
         support: 5,
         sendableTracks: 20,
         ready: true,

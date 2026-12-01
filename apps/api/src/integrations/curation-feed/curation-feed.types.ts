@@ -3,7 +3,8 @@
  * 형식 검증은 외부 라이브러리 없이 직접 한다 (틀리면 400).
  */
 
-export type FeedCategory = 'genre' | 'theme' | 'situation';
+/** 플레이리스트 분류. 예전 'situation'(상황)은 'theme'(테마)로 합쳤다 */
+export type FeedCategory = 'genre' | 'theme';
 
 export interface FeedCategoryEntry {
   /** 태그 하나("genre:hiphop") 또는 종류가 다른 태그 최대 3개의 조합("genre:hiphop+era:2000s") */
@@ -368,9 +369,14 @@ function parseTrack(raw: unknown, i: number, field: string): FeedTrack {
 function parsePlaylist(raw: unknown, i: number): FeedPlaylist {
   const f = `playlists[${i}]`;
   if (!isObj(raw)) throw new Error(`${f} must be an object`);
-  const category = raw.category;
-  if (category !== 'genre' && category !== 'theme' && category !== 'situation')
-    throw new Error(`${f}.category is invalid`);
+  // 상황은 테마로 합쳤다. 보내는 쪽이 예전 값('situation')을 보내도 테마로 받는다
+  const category: FeedCategory | null =
+    raw.category === 'genre'
+      ? 'genre'
+      : raw.category === 'theme' || raw.category === 'situation'
+        ? 'theme'
+        : null;
+  if (!category) throw new Error(`${f}.category is invalid`);
   if (!Array.isArray(raw.tracks))
     throw new Error(`${f}.tracks must be an array`);
   if (raw.tracks.length > MAX_TRACKS)
@@ -495,11 +501,8 @@ export function parseFeedCatalog(
           typeof raw.title === 'string' && raw.title.trim()
             ? raw.title.trim().slice(0, 200)
             : key,
-        category: types.every((t) => t === 'genre')
-          ? 'genre'
-          : types.includes('situation')
-            ? 'situation'
-            : 'theme',
+        // 상황 태그(situation:*)가 들어간 조합도 테마로 분류한다
+        category: types.every((t) => t === 'genre') ? 'genre' : 'theme',
         support: count(raw.support),
         sendableTracks: count(raw.sendableTracks),
         ready,

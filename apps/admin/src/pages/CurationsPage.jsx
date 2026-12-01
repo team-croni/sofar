@@ -24,7 +24,9 @@ export default function CurationsPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const categoryParam = searchParams.get('category');
+  // 상황 분류는 테마로 합쳤다: 예전 주소(?category=situation)는 테마로 연다
+  const rawCategory = searchParams.get('category');
+  const categoryParam = rawCategory === 'situation' ? 'theme' : rawCategory;
   const { showErrorToast, showSuccessToast } = useToast();
 
   const {
@@ -350,7 +352,6 @@ export default function CurationsPage() {
   const getTabLabel = (tab) => {
     switch (tab) {
       case 'theme': return '테마별 큐레이션';
-      case 'situation': return '상황별 큐레이션';
       case 'genre': return '장르별 큐레이션';
       case 'user_shared': return '공유 플레이리스트';
       case 'feed': return '외부 피드 큐레이션';
@@ -382,15 +383,6 @@ export default function CurationsPage() {
                 <span>테마</span>
                 <span className="admin-tab-badge">
                   {visiblePlaylists.filter((p) => p.category === 'theme').length}
-                </span>
-              </button>
-              <button
-                className={`admin-tab-btn ${activeTab === 'situation' ? 'active' : ''}`}
-                onClick={() => handleTabChange('situation')}
-              >
-                <span>상황</span>
-                <span className="admin-tab-badge">
-                  {visiblePlaylists.filter((p) => p.category === 'situation').length}
                 </span>
               </button>
               <button
@@ -727,7 +719,11 @@ export default function CurationsPage() {
                             </Badge>
                           ) : (
                             <Badge variant="secondary">
-                              {item.category === 'theme' ? '테마' : item.category === 'situation' ? '상황' : '장르'}
+                              {item.category === 'genre' ? '장르' : '테마'}
+                              {/* 계절·기념일 플레이리스트는 노출 기간을 함께 보여 준다 */}
+                              {item.season_start && item.season_end
+                                ? ` · ${item.season_start}~${item.season_end}`
+                                : ''}
                             </Badge>
                           )}
                         </td>

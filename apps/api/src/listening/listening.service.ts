@@ -1,6 +1,8 @@
 import { uploadedAvatarUrl } from '../account/avatar-storage';
 import { Injectable, Logger } from '@nestjs/common';
 import { ChartService } from '../chart/chart.service';
+import { activeOccasions } from '../chart/season';
+import { similarByArtistRadio, tracksFromPlaylistSearch } from './deezer';
 import { ARMS, Arm, ArmStats, hashSeed } from './bandit';
 import { LtrWeights } from './ltr';
 import { supabaseRest } from './supabase-rest';
@@ -13,8 +15,10 @@ import {
   NotInterested,
   PlaylistStats,
   Seed,
+  SeasonalInput,
   SignalRow,
   SimilarGroup,
+  artistKeyOf,
   pickSeeds,
   recommend,
   ALGO_LTR,
@@ -108,7 +112,10 @@ export class ListeningService {
   // 추천 결과 캐시 (같은 사용자가 홈을 오가도 매번 계산하지 않도록)
   private readonly recCache = new Map<
     string,
-    { at: number; value: EngineOutput & { requestId: string } }
+    {
+      at: number;
+      value: Omit<EngineOutput, 'shelfItems'> & { requestId: string };
+    }
   >();
   private readonly REC_TTL_MS = 5 * 60 * 1000;
 
@@ -122,6 +129,12 @@ export class ListeningService {
     { at: number; tracks: SimilarGroup['tracks'] }
   >();
   private readonly SIMILAR_TTL_MS = 24 * 3600 * 1000;
+  // 계절·기념일 태그 인기곡 (Last.fm). 태그별로 반나절 동안 재사용한다
+  private readonly tagCache = new Map<
+    string,
+    { at: number; tracks: CandidateTrack[] }
+  >();
+  private readonly TAG_TTL_MS = 12 * 3600 * 1000;
 
   // play_events.trigger 컬럼이 있는지 (SQL을 다시 실행하기 전에도 기록이 끊기지 않도록)
   private triggerColumn: { at: number; exists: boolean } | null = null;
@@ -305,55 +318,24 @@ export class ListeningService {
     return this.triggerColumn.exists;
   }
 
+  /**
+   * 좋아한 곡과 비슷한 곡: Deezer 아티스트 라디오 (Last.fm 키가 막혀 2026-12-02에 교체).
+   * 같은 아티스트의 곡은 여러 번 부르지 않도록 아티스트 단위로 하루 동안 재사용한다.
+   */
   private async fetchSimilar(seed: Seed): Promise<SimilarGroup['tracks']> {
-    const cached = this.similarCache.get(seed.key);
+    const cacheKey = `artist:${artistKeyOf(seed.artist)}`;
+    const cached = this.similarCache.get(cacheKey);
     if (cached && Date.now() - cached.at < this.SIMILAR_TTL_MS) {
       return cached.tracks;
     }
-    const apiKey = process.env.LASTFM_API_KEY || '';
-    if (!apiKey) return [];
-    const params = new URLSearchParams({
-      method: 'track.getsimilar',
-      artist: seed.artist,
-      track: seed.title,
-      limit: '30',
-      autocorrect: '1',
-      format: 'json',
-      api_key: apiKey,
-    });
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4000);
-      const res = await fetch(`https://ws.audioscrobbler.com/2.0/?${params}`, {
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-      if (!res.ok) return [];
-      const json = (await res.json()) as {
-        similartracks?: {
-          track?: Array<{
-            name?: string;
-            match?: number | string;
-            duration?: number;
-            artist?: { name?: string };
-          }>;
-        };
-      };
-      const tracks = (json.similartracks?.track || [])
-        .filter((t) => t?.name && t.artist?.name)
-        .map((t) => ({
-          custom_title: String(t.name),
-          custom_artist: String(t.artist?.name),
-          searchQuery: `${t.name} ${t.artist?.name}`,
-          durationSec: Number(t.duration) || undefined,
-          match: Number(t.match) || 0,
-        }));
+      const tracks = await similarByArtistRadio(seed.artist);
       if (this.similarCache.size > 3000) this.similarCache.clear();
-      this.similarCache.set(seed.key, { at: Date.now(), tracks });
+      this.similarCache.set(cacheKey, { at: Date.now(), tracks });
       return tracks;
     } catch (e: any) {
       this.logger.warn(
-        `[Listening] Last.fm similar failed for "${seed.title}": ${e?.message || e}`,
+        `[Listening] Deezer radio failed for "${seed.artist}": ${e?.message || e}`,
       );
       return [];
     }
@@ -457,6 +439,91 @@ export class ListeningService {
     );
     if (!res.ok) return { available: false };
     return { available: true, updatedAt: res.data?.[0]?.updated_at ?? null };
+  }
+
+  /** 검색어(예: '크리스마스 캐롤')로 찾은 Deezer 플레이리스트들에 함께 담긴 곡. 실패하면 빈 목록 */
+  private async fetchSeasonTracks(query: string): Promise<CandidateTrack[]> {
+    const cacheKey = `deezer:${query}`;
+    const cached = this.tagCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < this.TAG_TTL_MS)
+      return cached.tracks;
+    try {
+      const tracks = await tracksFromPlaylistSearch(query);
+      this.tagCache.set(cacheKey, { at: Date.now(), tracks });
+      return tracks;
+    } catch (e: any) {
+      this.logger.warn(
+        `[Listening] Deezer playlist search "${query}" failed: ${e?.message || e}`,
+      );
+      return [];
+    }
+  }
+
+  /**
+   * sofar 리스너들이 최근 1년 동안 30초 이상 들은 곡 중 제목에 기념일 단어가 든 곡 (많이 들은 순).
+   * 차트·플레이리스트에 없는 시즌 곡까지 넓히는 데 쓴다. 반나절 동안 재사용한다.
+   */
+  private async fetchPlayedOccasionTracks(occasion: {
+    id: string;
+    keywords: string[];
+  }): Promise<CandidateTrack[]> {
+    const cacheKey = `played:${occasion.id}`;
+    const cached = this.tagCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < this.TAG_TTL_MS)
+      return cached.tracks;
+    const since = new Date(Date.now() - 365 * 24 * 3600 * 1000).toISOString();
+    const or = occasion.keywords
+      .map((k) => `title.ilike."*${k.replace(/["*,()]/g, '')}*"`)
+      .join(',');
+    const rows = await this.rest<Array<{ title?: string; artist?: string }>>(
+      `play_events?select=title,artist&listened_sec=gte.30` +
+        `&started_at=gte.${encodeURIComponent(since)}` +
+        `&or=${encodeURIComponent(`(${or})`)}&order=started_at.desc&limit=800`,
+    );
+    const counts = new Map<string, { track: CandidateTrack; n: number }>();
+    for (const row of rows || []) {
+      if (!row.title || !row.artist) continue;
+      const track = {
+        custom_title: row.title,
+        custom_artist: row.artist,
+        searchQuery: `${row.title} ${row.artist}`,
+      };
+      const key = trackKeyOf(track);
+      const hit = counts.get(key);
+      if (hit) hit.n += 1;
+      else counts.set(key, { track, n: 1 });
+    }
+    const tracks = Array.from(counts.values())
+      .sort((a, b) => b.n - a.n)
+      .slice(0, 40)
+      .map((x) => x.track);
+    this.tagCache.set(cacheKey, { at: Date.now(), tracks });
+    return tracks;
+  }
+
+  /**
+   * 오늘 해당하는 계절·기념일 (최대 2개)과 그 곡 후보.
+   * 1) sofar 리스너들이 들은 곡 중 제목이 맞는 곡
+   * 2) Deezer에서 시즌 검색어로 찾은 플레이리스트들에 함께 담긴 곡 (제목에 단어가 없는 'Let It Snow' 같은 곡까지)
+   * sofar 차트·플레이리스트에서 제목이 맞는 곡은 엔진이 직접 찾는다.
+   */
+  private async loadOccasions(now: number): Promise<SeasonalInput[]> {
+    return Promise.all(
+      activeOccasions(now)
+        .slice(0, 2)
+        .map(async (o) => {
+          const [played, searched] = await Promise.all([
+            this.fetchPlayedOccasionTracks(o),
+            Promise.all(o.queries.map((q) => this.fetchSeasonTracks(q))),
+          ]);
+          return {
+            id: o.id,
+            title: o.title,
+            keywords: o.keywords,
+            tracks: [...played, ...searched.flat()],
+          };
+        }),
+    );
   }
 
   private async loadSimilar(seeds: Seed[]): Promise<SimilarGroup[]> {
@@ -964,6 +1031,8 @@ export class ListeningService {
       this.loadPlaylistStats(),
     ]);
 
+    const occasions = await this.loadOccasions(Date.now());
+
     const similar = await this.loadSimilar(
       pickSeeds({ now: Date.now(), history, signals }, 5),
     );
@@ -991,6 +1060,7 @@ export class ListeningService {
       similar,
       notInterested,
       playlistStats,
+      occasions,
       ...(armStats ? { bandit: { stats: armStats } } : {}),
       ...(model ? { learnedWeights: model.weights } : {}),
       ...(cf.length > 0 ? { cf } : {}),
@@ -1008,21 +1078,24 @@ export class ListeningService {
 
     // 카드에 좋아요 수를 보여 주기 위해 공유 플레이리스트에 붙인다 (사람 수 기준 집계)
     // 점수 재료(features)는 서버에만 남기고 응답에서는 뺀다
-    const items = output.items.map(({ features: _features, ...item }) =>
-      item.type === 'playlist' &&
-      item.playlistKind === 'shared' &&
-      item.playlist
-        ? {
-            ...item,
-            playlist: {
-              ...item.playlist,
-              likeCount: playlistStats[item.itemId]?.likes ?? 0,
-            },
-          }
-        : item,
+    // 홈 목록(shelves)에만 쓰인 항목도 함께 보내, 화면이 id로 찾을 수 있게 한다
+    const { shelfItems, ...rest } = output;
+    const items = [...output.items, ...shelfItems].map(
+      ({ features: _features, ...item }) =>
+        item.type === 'playlist' &&
+        item.playlistKind === 'shared' &&
+        item.playlist
+          ? {
+              ...item,
+              playlist: {
+                ...item.playlist,
+                likeCount: playlistStats[item.itemId]?.likes ?? 0,
+              },
+            }
+          : item,
     );
     const value = {
-      ...output,
+      ...rest,
       algo,
       items,
       requestId,

@@ -43,7 +43,12 @@ export function PlaylistEditorProvider({ children }) {
     is_active: true,
     tracks: [],
     now_playing_theme: normalizeTheme(null),
+    // 계절·기념일 노출 기간 (매년 반복, MM-DD). 비우면 항상 노출
+    season_start: '',
+    season_end: '',
   });
+  // 불러온 플레이리스트에 노출 기간이 있었는지 (비웠을 때 저장해서 지우기 위함)
+  const [hadSavedSeason, setHadSavedSeason] = useState(false);
   // 불러온 플레이리스트에 테마가 있었는지 (기본으로 되돌린 경우에도 저장해서 지우기 위함)
   const [hadSavedTheme, setHadSavedTheme] = useState(false);
 
@@ -141,7 +146,10 @@ export function PlaylistEditorProvider({ children }) {
         is_active: data.is_active !== undefined ? data.is_active : (data.is_public !== undefined ? data.is_public : true),
         tracks: normalizedTracks,
         now_playing_theme: normalizeTheme(data.now_playing_theme),
+        season_start: data.season_start || '',
+        season_end: data.season_end || '',
       });
+      setHadSavedSeason(Boolean(data.season_start || data.season_end));
       setHadSavedTheme(Boolean(data.now_playing_theme && typeof data.now_playing_theme === 'object'));
     }
   }, [fetchedPlaylistDetail, isUserType]);
@@ -1020,6 +1028,21 @@ export function PlaylistEditorProvider({ children }) {
           ? { now_playing_theme: hasCustomTheme(formData.now_playing_theme) ? normalizeTheme(formData.now_playing_theme) : null }
           : {};
 
+      // 노출 기간: 둘 다 쓰거나 둘 다 비워야 한다. 정했거나 원래 있던 것을 지울 때만 보낸다
+      const seasonStart = (formData.season_start || '').trim();
+      const seasonEnd = (formData.season_end || '').trim();
+      if (!isUserType && (seasonStart || seasonEnd)) {
+        const monthDay = /^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+        if (!monthDay.test(seasonStart) || !monthDay.test(seasonEnd)) {
+          alert('노출 기간은 시작과 끝을 모두 MM-DD 형식으로 입력해 주세요. (예: 12-01)');
+          setIsSaving(false);
+          return;
+        }
+      }
+      const seasonPatch = !isUserType && (seasonStart || seasonEnd || hadSavedSeason)
+        ? { season_start: seasonStart || null, season_end: seasonEnd || null }
+        : {};
+
       const payload = isUserType
         ? { title: formData.title, cover_url: formData.cover, is_public: formData.is_active, tracks: validTracks, ...themePatch }
         : {
@@ -1033,6 +1056,7 @@ export function PlaylistEditorProvider({ children }) {
             is_active: formData.is_active,
             tracks: validTracks,
             ...themePatch,
+            ...seasonPatch,
           };
 
       const res = await fetch(url, {

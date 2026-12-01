@@ -113,11 +113,6 @@ export default function DashboardPage() {
       .filter((p) => p.category === 'theme')
       .reduce((sum, p) => sum + (p.tracks?.length || 0), 0);
 
-    const situationCount = playlists.filter((p) => p.category === 'situation').length;
-    const situationTracks = playlists
-      .filter((p) => p.category === 'situation')
-      .reduce((sum, p) => sum + (p.tracks?.length || 0), 0);
-
     const genreCount = playlists.filter((p) => p.category === 'genre').length;
     const genreTracks = playlists
       .filter((p) => p.category === 'genre')
@@ -201,8 +196,6 @@ export default function DashboardPage() {
       activeUserShared,
       themeCount,
       themeTracks,
-      situationCount,
-      situationTracks,
       genreCount,
       genreTracks,
       pendingMismatchCount,
@@ -263,7 +256,6 @@ export default function DashboardPage() {
 
   const categoryLabelMap = {
     theme: '테마별 큐레이션',
-    situation: '상황별 큐레이션',
     genre: '장르별 큐레이션',
   };
 
@@ -696,7 +688,7 @@ export default function DashboardPage() {
                     <Layers size={18} className="dash-card-title-icon" />
                     <div>
                       <h2 className="dash-card-title">카테고리별 콘텐츠 볼륨</h2>
-                      <p className="dash-card-subtitle">테마, 상황, 장르 및 유저 공유 음원 구성 현황</p>
+                      <p className="dash-card-subtitle">테마, 장르 및 유저 공유 음원 구성 현황</p>
                     </div>
                   </div>
                   <Button
@@ -717,15 +709,6 @@ export default function DashboardPage() {
                       style={{ height: `${Math.max(20, (metrics.themeTracks / (metrics.totalAllTracks || 1)) * 140)}px` }}
                     />
                     <span className="chart-bar-label">테마별</span>
-                  </div>
-
-                  <div className="chart-bar-group">
-                    <span className="chart-bar-value">{metrics.situationTracks}곡</span>
-                    <div
-                      className="chart-bar-pillar situation"
-                      style={{ height: `${Math.max(20, (metrics.situationTracks / (metrics.totalAllTracks || 1)) * 140)}px` }}
-                    />
-                    <span className="chart-bar-label">상황별</span>
                   </div>
 
                   <div className="chart-bar-group">
@@ -760,21 +743,6 @@ export default function DashboardPage() {
                       <div
                         className="cat-bar-fill theme"
                         style={{ width: `${(metrics.themeTracks / (metrics.totalAllTracks || 1)) * 100}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="cat-bar-item">
-                    <div className="cat-bar-info">
-                      <span className="cat-bar-name">
-                        <span className="cat-dot situation" /> 상황별 큐레이션 ({metrics.situationCount}개 목록)
-                      </span>
-                      <span className="cat-bar-metrics">{metrics.situationTracks}곡 수록</span>
-                    </div>
-                    <div className="cat-bar-track">
-                      <div
-                        className="cat-bar-fill situation"
-                        style={{ width: `${(metrics.situationTracks / (metrics.totalAllTracks || 1)) * 100}%` }}
                       />
                     </div>
                   </div>

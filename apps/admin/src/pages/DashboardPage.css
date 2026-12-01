@@ -292,7 +292,6 @@
 }
 
 .cat-dot.theme { background: #d4a373; }
-.cat-dot.situation { background: #81c784; }
 .cat-dot.genre { background: #64b5f6; }
 .cat-dot.user { background: #ba68c8; }
 
@@ -316,7 +315,6 @@
 }
 
 .cat-bar-fill.theme { background: linear-gradient(90deg, #d4a373, #e2b384); }
-.cat-bar-fill.situation { background: linear-gradient(90deg, #66bb6a, #81c784); }
 .cat-bar-fill.genre { background: linear-gradient(90deg, #42a5f5, #64b5f6); }
 .cat-bar-fill.user { background: linear-gradient(90deg, #ab47bc, #ba68c8); }
 
@@ -351,10 +349,6 @@
 
 .chart-bar-pillar.theme {
   background: linear-gradient(180deg, #d4a373, rgba(var(--primary-warm-rgb), 0.3));
-}
-
-.chart-bar-pillar.situation {
-  background: linear-gradient(180deg, #81c784, rgba(129, 199, 132, 0.3));
 }
 
 .chart-bar-pillar.genre {

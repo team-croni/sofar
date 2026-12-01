@@ -14,4 +14,4 @@ export function totalDurationLabel(tracks = []) {
   return h > 0 ? `${h}시간${m ? ` ${m}분` : ''}` : `${m}분`;
 }
 
-export const CATEGORY_LABELS = { theme: '테마', situation: '상황', genre: '장르' };
+export const CATEGORY_LABELS = { theme: '테마', genre: '장르' };

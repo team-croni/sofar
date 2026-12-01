@@ -7,7 +7,7 @@ const SKIP_REASONS = {
   duplicate: '다른 곡과 같은 영상',
 };
 
-const CATEGORY_LABELS = { theme: '테마', situation: '상황', genre: '장르' };
+const CATEGORY_LABELS = { theme: '테마', genre: '장르' };
 
 const fmtDuration = (sec) => {
   if (!sec || sec <= 0) return '';
