@@ -126,11 +126,11 @@
 }
 
 .playlist-card--active .playlist-card__cover-wrap::before {
-  background-color: rgba(212, 163, 115, 0.2);
+  background-color: rgba(var(--primary-warm-rgb), 0.2);
 }
 
 .playlist-card--active .playlist-card__cover-wrap::after {
-  background-color: rgba(212, 163, 115, 0.38);
+  background-color: rgba(var(--primary-warm-rgb), 0.38);
 }
 
 /* 사이드바: 곡을 끌어다 놓는 중 */
@@ -250,7 +250,7 @@
 }
 
 .playlist-author__link:focus-visible {
-  outline: 2px solid var(--primary-warm, #d4a373);
+  outline: 2px solid var(--border-active);
   outline-offset: 2px;
 }
 

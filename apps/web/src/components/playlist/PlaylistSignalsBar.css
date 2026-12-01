@@ -29,7 +29,7 @@
 
 .playlist-signal-btn.is-on {
   color: var(--primary-warm, #d4a373);
-  border-color: rgba(212, 163, 115, 0.45);
+  border-color: rgba(var(--primary-warm-rgb), 0.45);
 }
 
 .playlist-signal-btn:disabled {
@@ -38,6 +38,6 @@
 }
 
 .playlist-signal-btn:focus-visible {
-  outline: 2px solid var(--primary-warm, #d4a373);
+  outline: 2px solid var(--border-active);
   outline-offset: 2px;
 }

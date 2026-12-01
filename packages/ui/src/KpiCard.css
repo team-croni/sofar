@@ -104,8 +104,8 @@
 }
 
 .sofar-kpi-tag.warning {
-  background: rgba(255, 183, 77, 0.15);
-  color: #ffb74d;
+  background: rgba(var(--warning-rgb), 0.15);
+  color: var(--warning);
 }
 
 .sofar-kpi-tag.info {

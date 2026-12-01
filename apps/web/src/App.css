@@ -55,8 +55,8 @@ image {
   width: 44px;
   height: 44px;
   border-radius: 14px;
-  background: rgba(212, 163, 115, 0.08);
-  border: 1px solid rgba(212, 163, 115, 0.15);
+  background: rgba(var(--primary-warm-rgb), 0.08);
+  border: 1px solid rgba(var(--primary-warm-rgb), 0.15);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -525,8 +525,8 @@ image {
   width: 64px;
   height: 64px;
   border-radius: 20px;
-  background: rgba(212, 163, 115, 0.08);
-  border: 1px solid rgba(212, 163, 115, 0.18);
+  background: rgba(var(--primary-warm-rgb), 0.08);
+  border: 1px solid rgba(var(--primary-warm-rgb), 0.18);
   display: flex;
   align-items: center;
   justify-content: center;

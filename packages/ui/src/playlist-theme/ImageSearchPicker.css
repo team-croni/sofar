@@ -153,7 +153,7 @@
 }
 
 .isp-search:focus-within {
-  border-color: rgba(212, 163, 115, 0.6);
+  border-color: var(--border-active);
 }
 
 .isp-search-icon {

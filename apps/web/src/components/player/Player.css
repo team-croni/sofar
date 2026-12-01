@@ -479,7 +479,7 @@
 }
 
 .sleep-custom-input-wrapper:focus-within {
-  border-color: var(--primary-warm);
+  border-color: var(--border-active);
 }
 
 .sleep-custom-input {

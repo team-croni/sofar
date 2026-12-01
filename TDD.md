@@ -1,7 +1,7 @@
-# [개발 문서] 'sofar' 시스템 설계 및 개발 기술 가이드 (v2.2)
+# [개발 문서] 'sofar' 시스템 설계 및 개발 기술 가이드 (v2.3)
 
-**마지막 수정일:** 2026-11-20  
-**버전:** v2.2 (감상 기록·추천 이벤트 스키마, 추천 엔진 및 `listening` API 모듈 추가)
+**마지막 수정일:** 2026-12-01  
+**버전:** v2.3 (외부 큐레이션 피드 스키마·`integrations/curation-feed` 모듈, 공통 `SectionCard` 추가)
 
 본 문서는 `sofar` 프로젝트의 아키텍처, 데이터베이스 스키마, 모노레포 구조, 핵심 음악 연동 로직 및 상태 관리 엔진을 구체적으로 기술합니다.
 
@@ -148,6 +148,15 @@ ON public.curated_playlists FOR SELECT
 USING (is_active = true);
 ```
 
+#### 외부 큐레이션 피드 열과 테이블
+전체 스키마는 [`docs/supabase_curation_feed.sql`](docs/supabase_curation_feed.sql)에 있습니다 (블록 1·2·3·5를 차례로 실행, 4는 정리용).
+
+- **`curated_playlists` 추가 열**: `source`(`admin` · `curation_feed`), `external_id`(피드 플레이리스트 id, 유니크), `external_revision`(곡 목록 지문), `external_meta`(피드가 보낸 제목·표지, 매칭에서 빠진 곡, 들어온 경로 `origin`, 컨셉 이름, 추천 제목 `titleSuggestions`).
+- **`curation_feed_settings`** (단일 행): 받기 규칙(피드 받기, 받자마자 게시, 확인된 곡만, 곡 수·최소 곡 수·아티스트당 최대), 자동 발행(켜기, 하루 편 수, 후보 밖 조합 섞기), 자동 발행 후보 목록.
+- **`curation_feed_catalog`** (단일 행): 피드가 보낸 태그 목록과 태그·조합별로 지금 만들 수 있는지 여부. 관리자 태그 선택지로 쓴다.
+- **`curation_feed_requests`**: 관리자 "만들기" 요청. `pending` → `claimed`(피드가 가져감) → `done`(만든 `curated_playlists.id`) / `failed`(이유).
+- **RLS**: 모두 켜 두고 정책 없음 (API 서버 service role만 접근).
+
 ### 2.5. 감상 기록 테이블 (`play_events`) · 추천 이벤트 테이블 (`recommendation_events`)
 전체 스키마는 [`docs/supabase_listening_events.sql`](docs/supabase_listening_events.sql)에 있습니다.
 
@@ -167,7 +176,7 @@ sofar/
 │   ├── admin/             # 관리자 스튜디오 (Vite + React 18)
 │   └── api/               # 백엔드 API 서버 (NestJS 11 + TypeScript)
 ├── packages/
-│   ├── ui/                # 아토믹 디자인 시스템 컴포넌트 라이브러리
+│   ├── ui/                # 아토믹 디자인 시스템 컴포넌트 라이브러리 (KpiCard, SectionCard 등 관리 화면 공통 포함)
 │   ├── assets/            # 브랜드 로고 및 SVG 에셋
 │   └── types/             # 공통 TypeScript 타입 정의
 ├── docs/                  # 기술 명세서 및 가이드라인
@@ -207,6 +216,13 @@ sofar/
 - **수집**: `listeningTelemetry.js`가 곡 하나의 재생 세션을 추적하고(재생 중인 시간만 누적), 끝날 때 `POST /api/events/play`로 보냅니다. 재생 시작 방식은 `markNextPlayTrigger`로 표시합니다.
 - **추천**: `GET /api/recommend/home`이 감상 기록·즐겨찾기·플레이리스트로 취향 프로필을 만들고, `recommend.engine.ts`(순수 함수, `hybrid-v1`)가 함께 담긴 곡·비슷한 곡(Last.fm)·아티스트 취향·인기도로 점수를 매깁니다.
 - 상세: [`docs/recommendation-spec.md`](docs/recommendation-spec.md)
+
+### 4.5. 외부 큐레이션 피드 (`apps/api/src/integrations/curation-feed/`)
+- **인증**: `CurationFeedGuard`가 API 키(sha256 비교), 타임스탬프(±300초), HMAC 서명을 검사합니다. 관리자 API는 기존 `AdminGuard`.
+- **피드용 엔드포인트** (`/api/integrations/curation-feed`): `GET /config`(설정), `GET /requests`(만들기 요청 가져가기), `POST /requests/:id/fail`, `POST /catalog`(태그 목록), `POST /playlists`(플레이리스트 받기 → 바로 `202`).
+- **관리자 엔드포인트** (`/api/admin/curation-feed`): 설정 조회·저장(태그 목록과 처리 상태 포함), 만들기 요청 생성·조회, 제목 정해 게시(`playlists/:id/publish`), 일괄 게시·삭제(`playlists/:action`).
+- **뒤에서 처리**: 받은 묶음은 한 번에 하나씩 처리합니다(같은 `Idempotency-Key`는 다시 넣지 않음). 새 플레이리스트는 한 번에 8개까지만 만들고 나머지는 미룹니다. 요청으로 만든 편은 결과를 요청 상태에 남깁니다.
+- **원곡 매칭** (`ChartService.matchOriginalTrack`): 저장된 매칭 → 검색어 → 대체 표기 순으로 찾고, 재생시간이 15초 넘게 다르면 받지 않습니다. 키 없는 YouTube 검색은 피드용으로 1.5초 간격·하나씩 보내고, 0건이면 확인 검색 후 기다렸다 다시 하며, 끝까지 막히면 5분 쉬고 `SearchUnavailableError`를 던져 그 플레이리스트를 미룹니다.
 
 ---
 

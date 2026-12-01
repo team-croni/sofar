@@ -15,15 +15,17 @@
 | `--bg-cozy` | `#121212` | 메인 앱의 배경색 (안정감 있는 차분한 파란 끼 빠진 딥 차콜 그레이) |
 | `--primary-warm` | `#d4a373` | 브랜드 시그니처 컬러 (진행 바, 하이라이트 등에 사용되는 포인트 웜 베이지) |
 | `--primary-warm-hover`| `#e2b384` | 시그니처 컬러 호버 상태 |
-| `--success` | `#81c784` | 성공, 승인, 완료 상태 |
+| `--success` | `#81c784` | 성공, 승인, 완료, "만들 수 있음" 상태 |
+| `--warning` | `#ffb74d` | 경고 (실패는 아니지만 주의가 필요한 상태, 예: "곡이 부족할 수 있음") |
 | `--error` | `#e57373` | 에러, 실패, 탈퇴 상태 |
+| `--primary-warm-rgb` · `--success-rgb` · `--warning-rgb` · `--error-rgb` | `212, 163, 115` 등 | 투명도를 섞을 때: `rgba(var(--primary-warm-rgb), 0.15)`. 색값(`rgba(212, 163, 115, …)`)을 직접 적지 않는다 |
 
 ### 1.2 Layout & Translucent Backgrounds (레이아웃 및 반투명 배경)
 
 | 변수명 | 값 / 설명 | 용도 |
 | :--- | :--- | :--- |
-| `--bg-card` | `rgba(26, 26, 26, 0.65)` | 글래스모피즘 카드 및 패널 배경 (파란 끼 빠진 딥 그레이) |
-| `--bg-card-hover` | `rgba(36, 36, 36, 0.85)` | 글래스모피즘 카드 호버 배경 |
+| `--bg-card` | `var(--bg-popover)` (`rgba(22, 20, 21, 1)`) | 카드 및 패널 배경 (불투명한 딥 그레이) |
+| `--bg-card-hover` | `rgba(31, 30, 31, 0.94)` | 카드 호버 배경 |
 | `--bg-input` | `rgba(20, 20, 20, 0.6)` | 폼 입력 요소의 내장 배경 |
 | `--overlay-bg` | `rgba(0, 0, 0, 0.7)` | 모달 백드롭/딤드 레이어 배경 |
 
@@ -33,7 +35,7 @@
 | :--- | :--- | :--- |
 | `--border-cozy` | `rgba(255, 255, 255, 0.06)` | 기본 테두리선 (세련되고 은은한 뉴트럴 화이트 반투명) |
 | `--border-cozy-hover` | `rgba(255, 255, 255, 0.12)` | 호버 시 테두리선 |
-| `--border-active` | `rgba(255, 255, 255, 0.24)` | 포커스 및 활성화 상태 테두리선 |
+| `--border-active` | `rgba(255, 255, 255, 0.24)` | 포커스 및 활성화(선택) 상태 테두리선. 포커스 윤곽선, 선택된 칩·항목 테두리에 쓴다 |
 
 ### 1.4 Typography & Motion (타이포그래피 및 모션)
 
@@ -46,7 +48,7 @@
 
 ## 2. Common UI Components (공통 UI 컴포넌트)
 
-모든 공통 UI 컴포넌트는 `apps/web/src/components/ui/` 경로에 존재하며, 외부에서는 Barrel Export 구조를 통해 일괄 임포트하여 사용합니다.
+공통 UI 컴포넌트는 공유 패키지 `@sofar/ui`(`packages/ui/src/`)에 있고, 각 앱은 `components/ui/index.js`에서 다시 내보내 Barrel Export로 일괄 임포트합니다. (웹 앱 전용 컴포넌트는 `apps/web/src/components/ui/`.)
 
 ```javascript
 import { Button, Input, Modal, Card, Avatar, Badge } from '../components/ui';
@@ -109,12 +111,32 @@ import { Button, Input, Modal, Card, Avatar, Badge } from '../components/ui';
   <Badge variant="success">Active</Badge>
   ```
 
+### 2.7 KpiCard (관리 화면 상단 지표 카드)
+* **설명**: 관리 화면 맨 위에 나란히 두는 지표 카드입니다. 지표명, 큰 값, 아래 설명, 상태 뱃지, 오른쪽 위 아이콘으로 구성됩니다.
+* **사용**:
+  ```jsx
+  <KpiCard label="자동 발행" value="하루 2편" subText="매일 07:00 · 후보 1개" tagText="켜짐" tagVariant="success" topRight={<CalendarClock size={18} />} />
+  ```
+
+### 2.8 SectionCard (관리 화면 섹션 카드)
+* **설명**: 관리 화면의 섹션 컨테이너입니다. 제목·한 줄 설명·오른쪽 컨트롤(토글, 버튼)을 담은 헤더 아래에 **카드 양 끝까지 닿는 선**을 두어, 본문 안쪽의 줄 구분선(양쪽 여백 있음)과 구별합니다. 모서리 12px, 안쪽 여백 16px/18px.
+* **사용**:
+  ```jsx
+  <SectionCard title="자동 발행" description="매일 07:00에 새 플레이리스트를 만들어 보냅니다." actions={<Checkbox id="on" label="켜기" />}>
+    {/* 설정 줄, 표 등 */}
+  </SectionCard>
+  ```
+* **적용 범위**: 자동화 설정, 추천 성과. 새 관리 화면도 섹션 카드는 이 컴포넌트를 씁니다. (대시보드 카드는 아직 별도 스타일)
+
 ---
 
 ## 3. UI/UX 구현 규칙 (UI/UX Best Practices)
 
-1. **Focus Outline**: 모든 포커스 가능한 컴포넌트(`input`, `button`)는 포커스 시 브라우저 기본 outline을 해제하는 대신 `--border-active` 또는 그에 상당하는 포커스 링을 제공해야 합니다.
+1. **Focus Outline**: 모든 포커스 가능한 컴포넌트(`input`, `button`)는 포커스 시 브라우저 기본 outline을 해제하는 대신 `--border-active` 또는 그에 상당하는 포커스 링을 제공해야 합니다. 포커스에는 `--primary-warm`이나 색 있는 번짐 그림자를 쓰지 않습니다 (공용 `Input`·`Select`·`Checkbox`·`Radio` 포함).
 2. **Hover Feedback**: 마우스 호버 시에는 투명도(`opacity`) 또는 배경색(`background-color`)의 보간을 활용하여 부드러운 피드백을 전달하되, 버튼이 위로 뜨거나 움직이는 느낌을 주는 `transform: translateY`와 같은 물리적 변형 효과는 사용하지 않습니다. 모든 상호작용은 일평면(Flat) 상에서 깔끔한 비주얼 변화 위주로 처리합니다.
 3. **Accessibility (a11y)**: 아이콘 단독 버튼의 경우 `aria-label` 또는 `title`을 부여하여 스크린 리더 환경을 고려합니다.
 4. **No-Glow Policy (발광 효과 배제)**: 인위적인 AI 느낌이나 네온 테크 스타일을 배제하기 위해, 모든 컴포넌트 및 호버 상태에서 발광 효과(컬러풀한 `box-shadow` 네온 그림자 등)를 사용하지 마십시오. 대신 명확하고 차분한 테두리선(`border`), 투명 배경 채우기 및 플랫/솔리드 형태의 음영만 제한적으로 활용합니다.
 5. **Warm Point Accent Only (웜 톤 포인트 활용 최소화)**: UI의 심미적 밸런스를 지키기 위해 카드 배경이나 기본 테두리 등에는 웜 브라운/베이지 컬러의 사용을 자제하고 차분한 다크 뉴트럴 톤을 적용합니다. 브랜드 시그니처 컬러인 `--primary-warm`은 오직 핵심 컨트롤 버튼, 진행률 트랙(Progress Bar), 현재 재생 중인 텍스트/가사 하이라이팅 등 시선 집중이 집중적으로 필요한 포인트 영역에만 최소한으로 한정하여 활용합니다.
+6. **Korean Line Breaking (한글 줄바꿈)**: 한글 문장은 `word-break: keep-all`로 단어 중간에서 끊기지 않게 하고, 버튼·뱃지·칩·체크박스 라벨은 한 줄을 유지하며(`white-space: nowrap`), 긴 이름은 줄바꿈 대신 말줄임(`…`)으로 자릅니다.
+7. **Admin Layout Patterns (관리 화면 배치)**: 설정은 "한 줄에 설정 하나"(이름·설명 왼쪽, 컨트롤 오른쪽, 숫자 칸은 고정 폭·가운데 정렬), 기록·목록은 머리줄이 있는 간단한 표로 보여 줍니다. 상태에 따라 칸 폭이 바뀌지 않도록 칸 폭을 고정하고, 빈 칸 대신 상태에 맞는 안내를 채웁니다.
+8. **State Colors (상태 색)**: 완료·가능은 `--success`, 진행 중은 중립(`--text-primary` + `--border-active`), 경고는 `--warning`, 실패는 `--error`. 선택된 칩·항목은 `--border-active` 테두리와 옅은 흰 배경으로 표시하고, `--primary-warm`은 핵심 버튼·진행 바·재생 강조·현재 위치(선택된 탭) 같은 포인트에만 씁니다.

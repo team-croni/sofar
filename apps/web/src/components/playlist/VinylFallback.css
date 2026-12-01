@@ -13,7 +13,7 @@
   align-items: center;
   justify-content: center;
   background:
-    radial-gradient(circle at 50% 45%, rgba(212, 163, 115, 0.08), transparent 70%),
+    radial-gradient(circle at 50% 45%, rgba(var(--primary-warm-rgb), 0.08), transparent 70%),
     var(--vinyl-bg, #5d5d8f);
   container-type: inline-size;
 }

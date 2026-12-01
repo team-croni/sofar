@@ -54,11 +54,11 @@
 /* Unchecked Hover State */
 .sofar-checkbox-wrapper:hover:not(.is-disabled):not(.is-checked) .sofar-checkbox-custom {
   border-color: var(--primary-warm, #d4a373);
-  background: rgba(212, 163, 115, 0.12);
+  background: rgba(var(--primary-warm-rgb), 0.12);
 }
 
 .sofar-checkbox-input:focus-visible ~ .sofar-checkbox-custom {
-  border-color: var(--primary-warm, #d4a373);
+  border-color: var(--border-active);
 }
 
 /* Checked Normal State */

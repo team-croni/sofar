@@ -1,8 +1,8 @@
 /* Track Adding Area */
 .track-add-toggle-btn {
   width: 100%;
-  background: rgba(212, 163, 115, 0.03);
-  border: 1px dashed rgba(212, 163, 115, 0.2);
+  background: rgba(var(--primary-warm-rgb), 0.03);
+  border: 1px dashed rgba(var(--primary-warm-rgb), 0.2);
   color: var(--primary-warm);
   padding: 0.75rem;
   border-radius: 12px;
@@ -17,7 +17,7 @@
 }
 
 .track-add-toggle-btn:hover {
-  background: rgba(212, 163, 115, 0.06);
+  background: rgba(var(--primary-warm-rgb), 0.06);
   border-style: solid;
 }
 
@@ -59,7 +59,7 @@
 
 .modal-tab-btn.active {
   color: var(--primary-warm);
-  background: rgba(212, 163, 115, 0.08);
+  background: rgba(var(--primary-warm-rgb), 0.08);
   font-weight: 700;
 }
 
@@ -78,8 +78,8 @@
 }
 
 .yt-api-key-banner {
-  background: rgba(212, 163, 115, 0.04);
-  border: 1px dashed rgba(212, 163, 115, 0.15);
+  background: rgba(var(--primary-warm-rgb), 0.04);
+  border: 1px dashed rgba(var(--primary-warm-rgb), 0.15);
   padding: 0.75rem;
   border-radius: 10px;
   display: flex;
@@ -241,22 +241,22 @@
 
 .modal-action-btn.accent {
   color: var(--primary-warm);
-  background: rgba(212, 163, 115, 0.06);
-  border-color: rgba(212, 163, 115, 0.15);
+  background: rgba(var(--primary-warm-rgb), 0.06);
+  border-color: rgba(var(--primary-warm-rgb), 0.15);
 }
 
 .modal-action-btn.accent:hover {
-  background: rgba(212, 163, 115, 0.12);
+  background: rgba(var(--primary-warm-rgb), 0.12);
 }
 
 .modal-action-btn.primary {
   color: #fff;
-  background: rgba(212, 163, 115, 0.25);
-  border-color: rgba(212, 163, 115, 0.35);
+  background: rgba(var(--primary-warm-rgb), 0.25);
+  border-color: rgba(var(--primary-warm-rgb), 0.35);
 }
 
 .modal-action-btn.primary:hover {
-  background: rgba(212, 163, 115, 0.35);
+  background: rgba(var(--primary-warm-rgb), 0.35);
 }
 
 /* URL Tab styling */

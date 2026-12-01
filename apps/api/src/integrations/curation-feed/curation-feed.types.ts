@@ -74,7 +74,7 @@ export interface FeedCatalogEntry {
   label: string;
   title: string;
   category: FeedCategory;
-  /** 발신자가 보내는 기준 수치 (이름은 연동 규약을 따른다) */
+  /** 이 태그(조합)로 만들 수 있는 여유. 클수록 다양한 플레이리스트를 만들 수 있다 */
   support: number;
   /** 모든 기준을 통과해 보낼 수 있는 곡 수 */
   sendableTracks: number;
