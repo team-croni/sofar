@@ -4,9 +4,9 @@
 
 | 문서 파일명 | 최종 수정일 | 수정 요약 | 버전 |
 | :--- | :--- | :--- | :--- |
-| [admin-dashboard-spec.md](./admin-dashboard-spec.md) | 2026-12-01 | 자동화 설정(`/automation`: 바로 만들기·자동 발행·받기 규칙), 외부 피드 탭(제목 정하고 게시, 일괄 처리) 추가 | v1.6.0 |
+| [admin-dashboard-spec.md](./admin-dashboard-spec.md) | 2026-12-02 | 만들기 요청의 세부 조건(발매 연도·국내/해외·알려진 정도·빼는 태그·아티스트·곡 수) · 자동화 설정(`/automation`: 바로 만들기·자동 발행·받기 규칙), 외부 피드 탭(제목 정하고 게시, 일괄 처리) 추가 | v1.7.0 |
 | [design-system.md](./design-system.md) | 2026-12-01 | 공통 컴포넌트 위치(`@sofar/ui`), `KpiCard`·`SectionCard`, 한글 줄바꿈·관리 화면 배치·상태 색 규칙, `--warning`과 `*-rgb` 토큰, 포커스는 `--border-active` | v1.2.0 |
-| [supabase_curation_feed.sql](./supabase_curation_feed.sql) | 2026-11-27 | 외부 큐레이션 피드: 블록 3 태그 목록(`curation_feed_catalog`), 4 사용하지 않는 열 정리, 5 만들기 요청(`curation_feed_requests`)·자동 발행 설정 열 | v1.3.0 |
+| [supabase_curation_feed.sql](./supabase_curation_feed.sql) | 2026-12-02 | 외부 큐레이션 피드: 만들기 요청 세부 조건 열(`curation_feed_requests.options`) · 블록 3 태그 목록(`curation_feed_catalog`), 4 사용하지 않는 열 정리, 5 만들기 요청(`curation_feed_requests`)·자동 발행 설정 열 | v1.4.0 |
 | [channel-spec.md](./channel-spec.md) | 2026-11-24 | 채널(공개 프로필, /@handle): 보여 주는 항목, 익명·정지 처리, API | v1.0.0 |
 | [supabase_profile_handles.sql](./supabase_profile_handles.sql) | 2026-11-24 | 핸들(@아이디) 컬럼·규칙·자동 생성·30일 변경 제한, 브라우저 직접 변경 차단, 표시 이름 정리·사칭 방지, 관리자 핸들 초기화 | v1.1.0 |
 | [supabase_profile_demographics.sql](./supabase_profile_demographics.sql) | 2026-11-24 | 출생 연도·성별(선택) 별도 테이블, API만 접근, profiles의 미사용 컬럼 제거 | v1.0.0 |

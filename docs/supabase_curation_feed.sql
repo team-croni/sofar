@@ -100,6 +100,10 @@ CREATE TABLE IF NOT EXISTS public.curation_feed_requests (
   finished_at TIMESTAMPTZ
 );
 
+-- 세부 조건 (발매 연도 범위, 국내/해외, 잘 알려진/덜 알려진 곡, 제외 태그, 아티스트, 곡 수). 비어 있으면 태그만으로 만든다
+ALTER TABLE public.curation_feed_requests
+  ADD COLUMN IF NOT EXISTS options JSONB NOT NULL DEFAULT '{}'::jsonb;
+
 CREATE INDEX IF NOT EXISTS curation_feed_requests_status_idx
   ON public.curation_feed_requests (status, created_at);
 

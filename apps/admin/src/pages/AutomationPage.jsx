@@ -54,6 +54,82 @@ const comboKeyOf = (picked) =>
     .filter(Boolean)
     .join('+');
 
+/** 세부 조건 폼의 빈 상태 (입력 칸은 문자열로 둔다) */
+const EMPTY_OPTIONS = {
+  yearFrom: '',
+  yearTo: '',
+  region: '',
+  popularity: '',
+  trackCount: '',
+  maxPerArtist: '',
+  excludeTags: [],
+  onlyArtists: '',
+  excludeArtists: '',
+};
+const REGION_CHOICES = [
+  ['', '상관없음'],
+  ['domestic', '국내 곡'],
+  ['foreign', '해외 곡'],
+];
+const POPULARITY_CHOICES = [
+  ['', '상관없음'],
+  ['hits', '잘 알려진 곡 위주'],
+  ['deep', '덜 알려진 곡 위주'],
+];
+const CURRENT_YEAR = new Date().getFullYear();
+
+const splitNames = (text) =>
+  [...new Set(String(text || '').split(/[,\n]/).map((x) => x.trim()).filter(Boolean))];
+const intOrNull = (v) => (v === '' || v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v)));
+
+/** 폼 → 요청에 보낼 세부 조건 (비어 있는 항목은 뺀다). 서버가 다시 검증한다 */
+function toRequestOptions(o) {
+  const out = {};
+  const yf = intOrNull(o.yearFrom);
+  const yt = intOrNull(o.yearTo);
+  if (yf !== null) out.yearFrom = yf;
+  if (yt !== null) out.yearTo = yt;
+  if (o.region) out.region = o.region;
+  if (o.popularity) out.popularity = o.popularity;
+  const tc = intOrNull(o.trackCount);
+  if (tc !== null) out.trackCount = tc;
+  const mpa = intOrNull(o.maxPerArtist);
+  if (mpa !== null) out.maxPerArtist = mpa;
+  if (o.excludeTags?.length) out.excludeTags = o.excludeTags;
+  const only = splitNames(o.onlyArtists);
+  if (only.length) out.onlyArtists = only;
+  const ex = splitNames(o.excludeArtists);
+  if (ex.length) out.excludeArtists = ex;
+  return out;
+}
+
+/** 세부 조건 한 줄 요약: "2005–2012년 · 국내 곡 · OST 제외" */
+function describeOptions(o, tagLabelOf) {
+  if (!o) return '';
+  const parts = [];
+  if (o.yearFrom != null || o.yearTo != null) {
+    parts.push(
+      o.yearFrom != null && o.yearTo != null
+        ? o.yearFrom === o.yearTo
+          ? `${o.yearFrom}년`
+          : `${Math.min(o.yearFrom, o.yearTo)}–${Math.max(o.yearFrom, o.yearTo)}년`
+        : o.yearFrom != null
+          ? `${o.yearFrom}년 이후`
+          : `${o.yearTo}년 이전`,
+    );
+  }
+  if (o.region === 'domestic') parts.push('국내 곡');
+  if (o.region === 'foreign') parts.push('해외 곡');
+  if (o.popularity === 'hits') parts.push('잘 알려진 곡 위주');
+  if (o.popularity === 'deep') parts.push('덜 알려진 곡 위주');
+  if (o.excludeTags?.length) parts.push(`${o.excludeTags.map(tagLabelOf).join('·')} 제외`);
+  if (o.onlyArtists?.length) parts.push(`${o.onlyArtists.join('·')}만`);
+  if (o.excludeArtists?.length) parts.push(`아티스트 ${o.excludeArtists.length}팀 제외`);
+  if (o.trackCount != null) parts.push(`${o.trackCount}곡`);
+  if (o.maxPerArtist != null) parts.push(`아티스트당 ${o.maxPerArtist}곡`);
+  return parts.join(' · ');
+}
+
 const NUMBER_FIELDS = [
   { name: 'trackCount', label: '플레이리스트당 곡 수', min: 5, max: 50, hint: '5–50곡' },
   { name: 'minTracks', label: '최소 곡 수', min: 5, max: 50, hint: '이보다 적게 모이면 만들지 않습니다' },
@@ -150,6 +226,9 @@ export default function AutomationPage() {
   const [form, setForm] = useState(null);
   // 태그 선택기에서 고른 태그 (종류마다 하나)
   const [picked, setPicked] = useState({});
+  // 만들기 요청의 세부 조건 (요청을 보낸 뒤에도 남겨 둔다: 같은 조건으로 여러 태그를 요청하기 쉽게)
+  const [opts, setOpts] = useState(EMPTY_OPTIONS);
+  const [showOptions, setShowOptions] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isRequesting, setIsRequesting] = useState(false);
   const [showAllRequests, setShowAllRequests] = useState(false);
@@ -219,6 +298,18 @@ export default function AutomationPage() {
   /** "genre:hiphop+era:2000s" → "힙합 + 2000년대" */
   const keyLabel = (key) => key.split('+').map(tagLabelOf).join(' + ');
 
+  const requestOptions = useMemo(() => toRequestOptions(opts), [opts]);
+  const optionCount = Object.keys(requestOptions).length;
+  const optionSummary = describeOptions(requestOptions, tagLabelOf);
+  const updateOpts = (patch) => setOpts((prev) => ({ ...prev, ...patch }));
+  const toggleExcludeTag = (key) =>
+    setOpts((prev) => ({
+      ...prev,
+      excludeTags: prev.excludeTags.includes(key) ? prev.excludeTags.filter((k) => k !== key) : [...prev.excludeTags, key].slice(0, 10),
+    }));
+  /** 빼는 태그로 고를 수 있는 것: 장르·시대 (곡에 직접 붙는 태그) */
+  const excludableGroups = tagGroups.filter((g) => g.type === 'genre' || g.type === 'era');
+
   const pickedKey = comboKeyOf(picked);
   /**
    * 곡에 직접 붙은 태그가 적은 태그(분위기·상황에 흔함)를 둘 이상 묶으면, 모든 태그에 맞는 곡이 거의 없다.
@@ -268,11 +359,14 @@ export default function AutomationPage() {
       const res = await fetch(`${API_BASE}/api/admin/curation-feed/requests`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-admin-key': adminKey },
-        body: JSON.stringify({ keys: [pickedKey] }),
+        body: JSON.stringify(optionCount ? { keys: [pickedKey], options: requestOptions } : { keys: [pickedKey] }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json?.message || `HTTP ${res.status}`);
-      showSuccessToast(`${keyLabel(pickedKey)} — 1분 안팎으로 외부 피드에 들어옵니다.`, '요청 완료');
+      showSuccessToast(
+        `${keyLabel(pickedKey)}${optionSummary ? ` (${optionSummary})` : ''} — 1분 안팎으로 외부 피드에 들어옵니다.`,
+        '요청 완료',
+      );
       setPicked({});
       requestsQuery.refetch();
     } catch (e) {
@@ -423,6 +517,168 @@ export default function AutomationPage() {
                 ))}
               </div>
 
+              <details className="auto-options" open={showOptions} onToggle={(e) => setShowOptions(e.currentTarget.open)}>
+                <summary className="auto-options-summary">
+                  세부 조건
+                  {optionCount > 0 ? (
+                    <span className="auto-options-active">{optionSummary}</span>
+                  ) : (
+                    <span className="auto-muted">발매 연도 · 국내/해외 · 알려진 정도 · 제외 태그 · 아티스트</span>
+                  )}
+                </summary>
+                <div className="auto-options-body">
+                  <div className="auto-tag-group">
+                    <span className="auto-tag-type">발매 연도</span>
+                    <div className="auto-options-row">
+                      <Input
+                        type="number"
+                        size="sm"
+                        className="auto-num"
+                        aria-label="발매 연도 시작"
+                        placeholder="부터"
+                        min={1950}
+                        max={CURRENT_YEAR}
+                        value={opts.yearFrom}
+                        onChange={(e) => updateOpts({ yearFrom: e.target.value })}
+                      />
+                      <span className="auto-muted">–</span>
+                      <Input
+                        type="number"
+                        size="sm"
+                        className="auto-num"
+                        aria-label="발매 연도 끝"
+                        placeholder="까지"
+                        min={1950}
+                        max={CURRENT_YEAR}
+                        value={opts.yearTo}
+                        onChange={(e) => updateOpts({ yearTo: e.target.value })}
+                      />
+                      <span className="auto-muted auto-options-hint">연도를 모르는 곡은 빠집니다</span>
+                    </div>
+                  </div>
+
+                  <div className="auto-tag-group">
+                    <span className="auto-tag-type">국내·해외</span>
+                    <div className="auto-tag-chips" role="radiogroup" aria-label="국내·해외">
+                      {REGION_CHOICES.map(([v, label]) => (
+                        <button
+                          key={v || 'any'}
+                          type="button"
+                          role="radio"
+                          aria-checked={opts.region === v}
+                          className={`auto-chip ${opts.region === v ? 'is-selected' : ''}`}
+                          onClick={() => updateOpts({ region: v })}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="auto-tag-group">
+                    <span className="auto-tag-type">알려진 정도</span>
+                    <div className="auto-tag-chips" role="radiogroup" aria-label="알려진 정도">
+                      {POPULARITY_CHOICES.map(([v, label]) => (
+                        <button
+                          key={v || 'any'}
+                          type="button"
+                          role="radio"
+                          aria-checked={opts.popularity === v}
+                          className={`auto-chip ${opts.popularity === v ? 'is-selected' : ''}`}
+                          onClick={() => updateOpts({ popularity: v })}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {excludableGroups.length > 0 && (
+                    <div className="auto-tag-group">
+                      <span className="auto-tag-type">빼는 태그</span>
+                      <div className="auto-tag-chips" role="group" aria-label="빼는 태그">
+                        {excludableGroups.flatMap((g) =>
+                          g.tags.map((t) => {
+                            const on = opts.excludeTags.includes(t.key);
+                            return (
+                              <button
+                                key={t.key}
+                                type="button"
+                                aria-pressed={on}
+                                disabled={Object.values(picked).includes(t.key)}
+                                title={Object.values(picked).includes(t.key) ? '만들 태그로 고른 태그입니다' : `${t.label} 곡은 빼기`}
+                                className={`auto-chip ${on ? 'is-selected' : ''}`}
+                                onClick={() => toggleExcludeTag(t.key)}
+                              >
+                                {t.label}
+                              </button>
+                            );
+                          }),
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="auto-tag-group">
+                    <span className="auto-tag-type">아티스트</span>
+                    <div className="auto-options-stack">
+                      <Input
+                        size="sm"
+                        aria-label="이 아티스트의 곡만"
+                        placeholder="이 아티스트의 곡만 (쉼표로 구분, 예: 아이유, 성시경)"
+                        value={opts.onlyArtists}
+                        onChange={(e) => updateOpts({ onlyArtists: e.target.value })}
+                      />
+                      <Input
+                        size="sm"
+                        aria-label="뺄 아티스트"
+                        placeholder="뺄 아티스트 (쉼표로 구분)"
+                        value={opts.excludeArtists}
+                        onChange={(e) => updateOpts({ excludeArtists: e.target.value })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="auto-tag-group">
+                    <span className="auto-tag-type">곡 수</span>
+                    <div className="auto-options-row">
+                      <Input
+                        type="number"
+                        size="sm"
+                        className="auto-num"
+                        aria-label="이 요청의 곡 수"
+                        placeholder={String(form?.trackCount ?? 20)}
+                        min={5}
+                        max={50}
+                        value={opts.trackCount}
+                        onChange={(e) => updateOpts({ trackCount: e.target.value })}
+                      />
+                      <span className="auto-muted">곡 · 아티스트당</span>
+                      <Input
+                        type="number"
+                        size="sm"
+                        className="auto-num"
+                        aria-label="이 요청의 아티스트당 최대 곡 수"
+                        placeholder={String(form?.maxPerArtist ?? 2)}
+                        min={1}
+                        max={5}
+                        value={opts.maxPerArtist}
+                        onChange={(e) => updateOpts({ maxPerArtist: e.target.value })}
+                      />
+                      <span className="auto-muted auto-options-hint">비워 두면 아래 설정값</span>
+                    </div>
+                  </div>
+
+                  {optionCount > 0 && (
+                    <div className="auto-options-foot">
+                      <Button variant="secondary" size="sm" onClick={() => setOpts(EMPTY_OPTIONS)}>
+                        조건 지우기
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </details>
+
               <div className={`auto-actionbar ${pickedKey ? 'has-pick' : ''}`}>
                 <div className="auto-selection" aria-live="polite">
                   {pickedKey ? (
@@ -436,7 +692,9 @@ export default function AutomationPage() {
                             : undefined
                         }
                       >
-                        {catalogByKey.has(pickedKey)
+                        {optionCount > 0
+                          ? `조건 ${optionCount}개 적용 · 만들 때 확인`
+                          : catalogByKey.has(pickedKey)
                           ? catalogShort(catalogByKey.get(pickedKey))
                           : comboLikelyShort
                             ? '곡이 부족할 수 있음'
@@ -506,7 +764,12 @@ export default function AutomationPage() {
                                 <span className="auto-ellipsis auto-cell-strong" title={keyLabel(r.key)}>
                                   {keyLabel(r.key)}
                                 </span>
-                                <span className="auto-cell-sub">{formatTime(r.createdAt)}</span>
+                                <span className="auto-cell-sub">
+                                  {formatTime(r.createdAt)}
+                                  {r.options && Object.keys(r.options).length > 0 && (
+                                    <span title={describeOptions(r.options, tagLabelOf)}> · {describeOptions(r.options, tagLabelOf)}</span>
+                                  )}
+                                </span>
                               </td>
                               <td className="center">
                                 <span className={`auto-pill is-${r.status}`}>

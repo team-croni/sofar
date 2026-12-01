@@ -507,6 +507,77 @@
   margin: 0;
 }
 
+/* ── 만들기: 세부 조건 (접어 두는 영역) ── */
+.auto-options {
+  margin-top: 12px;
+  border: 1px solid var(--border-cozy);
+  border-radius: 10px;
+}
+
+.auto-options-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 12px;
+  font-size: 13px;
+  color: var(--text-primary);
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.auto-options-summary > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.auto-options-active {
+  color: var(--text-secondary);
+}
+
+.auto-options-summary:focus-visible {
+  outline: 2px solid var(--border-cozy-hover);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+.auto-options-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 12px 12px;
+}
+
+.auto-options .auto-tag-group {
+  grid-template-columns: 76px minmax(0, 1fr);
+}
+
+.auto-options-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.auto-options-stack {
+  display: grid;
+  gap: 6px;
+  max-width: 520px;
+}
+
+.auto-options-hint {
+  font-size: 11px;
+}
+
+.auto-options-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
 @media (max-width: 720px) {
   .auto-kpi-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -515,7 +586,8 @@
 }
 
 @media (max-width: 560px) {
-  .auto-tag-group {
+  .auto-tag-group,
+  .auto-options .auto-tag-group {
     grid-template-columns: 1fr;
     gap: 4px;
   }

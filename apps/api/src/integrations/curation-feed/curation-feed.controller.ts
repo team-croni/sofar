@@ -18,6 +18,7 @@ import * as crypto from 'crypto';
 import { CurationFeedGuard } from './curation-feed.guard';
 import { CurationFeedService } from './curation-feed.service';
 import {
+  FeedRequestOptions,
   FeedSettings,
   parseFeedCatalog,
   parseFeedPayload,
@@ -98,11 +99,19 @@ export class CurationFeedController {
   /** 관리자 "만들기" 요청 중 처리할 것을 가져간다 (가져간 것은 claimed가 된다) */
   @Get('requests')
   async claimRequests(): Promise<{
-    requests: Array<{ id: string; key: string }>;
+    requests: Array<{ id: string; key: string; options?: FeedRequestOptions }>;
   }> {
     try {
       const rows = await this.service.claimRequests();
-      return { requests: rows.map((r) => ({ id: r.id, key: r.key })) };
+      return {
+        requests: rows.map((r) => ({
+          id: r.id,
+          key: r.key,
+          ...(Object.keys(r.options ?? {}).length
+            ? { options: r.options }
+            : {}),
+        })),
+      };
     } catch (e: any) {
       this.logger.error(
         `[CurationFeed] Request claim failed: ${e?.message || e}`,

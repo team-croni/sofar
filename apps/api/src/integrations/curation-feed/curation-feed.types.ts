@@ -130,9 +130,100 @@ export interface FeedPlaylist {
 }
 
 /** 관리자 "만들기" 요청 */
+/**
+ * "만들기" 요청의 세부 조건. 모두 선택 사항이고, 비어 있으면 태그만으로 만든다.
+ * 피드 발신자도 같은 규칙으로 다시 검증한다.
+ */
+export interface FeedRequestOptions {
+  /** 곡 수 (5–50) */
+  trackCount?: number;
+  /** 아티스트당 최대 곡 수 (1–5) */
+  maxPerArtist?: number;
+  /** 발매 연도 범위 (포함). 하나만 정해도 된다 */
+  yearFrom?: number;
+  yearTo?: number;
+  /** 국내 곡만 / 해외 곡만 */
+  region?: 'domestic' | 'foreign';
+  /** 잘 알려진 곡 위주 / 덜 알려진 곡 위주 */
+  popularity?: 'hits' | 'deep';
+  /** 이 태그가 붙은 곡은 빼기 (태그 하나씩, 최대 10개) */
+  excludeTags?: string[];
+  /** 이 아티스트들의 곡만 (최대 20팀) */
+  onlyArtists?: string[];
+  /** 이 아티스트들의 곡은 빼기 (최대 50팀) */
+  excludeArtists?: string[];
+}
+
+export const REQUEST_MIN_YEAR = 1950;
+
+const cleanNames = (v: unknown, max: number): string[] =>
+  Array.isArray(v)
+    ? [
+        ...new Set(
+          v
+            .filter((x): x is string => typeof x === 'string')
+            .map((x) => x.trim().slice(0, 80))
+            .filter(Boolean),
+        ),
+      ].slice(0, max)
+    : [];
+
+const intWithin = (v: unknown, lo: number, hi: number): number | undefined => {
+  const n =
+    typeof v === 'number'
+      ? v
+      : typeof v === 'string' && v.trim()
+        ? Number(v)
+        : NaN;
+  return Number.isFinite(n)
+    ? Math.min(hi, Math.max(lo, Math.round(n)))
+    : undefined;
+};
+
+/**
+ * 세부 조건을 표준 형태로 바꾼다. 모르는 항목은 버리고, 숫자는 범위 안으로 맞추고,
+ * 뒤바뀐 연도 범위는 바로잡는다. 오류를 던지지 않는다.
+ */
+export function normalizeRequestOptions(
+  raw: unknown,
+  now = new Date(),
+): FeedRequestOptions {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const r = raw as Record<string, unknown>;
+  const out: FeedRequestOptions = {};
+  const trackCount = intWithin(r.trackCount, 5, 50);
+  if (trackCount !== undefined) out.trackCount = trackCount;
+  const maxPerArtist = intWithin(r.maxPerArtist, 1, 5);
+  if (maxPerArtist !== undefined) out.maxPerArtist = maxPerArtist;
+  let yearFrom = intWithin(r.yearFrom, REQUEST_MIN_YEAR, now.getFullYear());
+  let yearTo = intWithin(r.yearTo, REQUEST_MIN_YEAR, now.getFullYear());
+  if (yearFrom !== undefined && yearTo !== undefined && yearFrom > yearTo)
+    [yearFrom, yearTo] = [yearTo, yearFrom];
+  if (yearFrom !== undefined) out.yearFrom = yearFrom;
+  if (yearTo !== undefined) out.yearTo = yearTo;
+  if (r.region === 'domestic' || r.region === 'foreign') out.region = r.region;
+  if (r.popularity === 'hits' || r.popularity === 'deep')
+    out.popularity = r.popularity;
+  const excludeTags = [
+    ...new Set(
+      cleanNames(r.excludeTags, 10)
+        .map((k) => normalizeCategoryKey(k))
+        .filter((k): k is string => !!k && !k.includes('+')),
+    ),
+  ];
+  if (excludeTags.length) out.excludeTags = excludeTags;
+  const onlyArtists = cleanNames(r.onlyArtists, 20);
+  if (onlyArtists.length) out.onlyArtists = onlyArtists;
+  const excludeArtists = cleanNames(r.excludeArtists, 50);
+  if (excludeArtists.length) out.excludeArtists = excludeArtists;
+  return out;
+}
+
 export interface FeedRequest {
   id: string;
   key: string;
+  /** 세부 조건 (없으면 빈 객체) */
+  options: FeedRequestOptions;
   status: 'pending' | 'claimed' | 'done' | 'failed';
   playlistId: string | null;
   reason: string | null;

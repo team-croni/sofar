@@ -23,6 +23,7 @@ import {
   FeedSettings,
   FeedTrack,
   normalizeCategoryKey,
+  normalizeRequestOptions,
 } from './curation-feed.types';
 
 /** "만들기" 한 번에 넣을 수 있는 요청 수 */
@@ -122,7 +123,10 @@ export class CurationFeedService {
   // ───────── 관리자 "만들기" 요청 ─────────
 
   /** 태그(또는 조합)마다 요청을 하나씩 만든다. 피드 발신자가 1분 안팎으로 가져가 새 플레이리스트를 보낸다 */
-  async createRequests(rawKeys: unknown[]): Promise<FeedRequest[]> {
+  async createRequests(
+    rawKeys: unknown[],
+    rawOptions?: unknown,
+  ): Promise<FeedRequest[]> {
     const keys = [
       ...new Set(rawKeys.map((k) => normalizeCategoryKey(k)).filter(Boolean)),
     ] as string[];
@@ -130,7 +134,10 @@ export class CurationFeedService {
       throw new Error(
         `만들 카테고리를 1–${MAX_REQUESTS_PER_CALL}개 골라 주세요.`,
       );
-    return this.repo.createRequests(keys);
+    const options = normalizeRequestOptions(rawOptions);
+    return Object.keys(options).length
+      ? this.repo.createRequests(keys, options)
+      : this.repo.createRequests(keys);
   }
 
   listRequests(): Promise<FeedRequest[]> {
