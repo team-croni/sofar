@@ -17,9 +17,15 @@
   
   --primary-warm: #d4a373;
   --primary-warm-hover: #e2b384;
+  /* 투명도를 섞어 쓸 때: rgba(var(--primary-warm-rgb), 0.15) */
+  --primary-warm-rgb: 212, 163, 115;
   
   --success: #81c784;
+  --success-rgb: 129, 199, 132;
+  --warning: #ffb74d;
+  --warning-rgb: 255, 183, 77;
   --error: #e57373;
+  --error-rgb: 229, 115, 115;
   --overlay-bg: rgba(0, 0, 0, 0.7);
   
   --font-sans: 'Outfit', 'Noto Sans KR', sans-serif;

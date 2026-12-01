@@ -31,7 +31,7 @@
   background: rgba(255, 255, 255, 0.08);
 }
 .ranked-row--playing {
-  background: rgba(212, 163, 115, 0.14) !important;
+  background: rgba(var(--primary-warm-rgb), 0.14) !important;
 }
 
 .ranked-row__col-rank {

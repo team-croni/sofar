@@ -216,13 +216,13 @@
 
 /* Highlight item for user-shared or special actions */
 .admin-snb-item.highlight {
-  border: 1px dashed rgba(212, 163, 115, 0.35);
+  border: 1px dashed rgba(var(--primary-warm-rgb), 0.35);
 }
 
 .admin-snb-item.highlight:hover {
   border-style: solid;
-  border-color: rgba(212, 163, 115, 0.5);
-  background: rgba(212, 163, 115, 0.08);
+  border-color: rgba(var(--primary-warm-rgb), 0.5);
+  background: rgba(var(--primary-warm-rgb), 0.08);
 }
 
 
@@ -252,7 +252,7 @@
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: rgba(212, 163, 115, 0.15);
+  background: rgba(var(--primary-warm-rgb), 0.15);
   color: var(--primary-warm);
   display: flex;
   align-items: center;
@@ -372,7 +372,7 @@
   height: 5px;
   border-radius: 50%;
   background: var(--primary-warm);
-  box-shadow: 0 0 0 2px rgba(212, 163, 115, 0.18);
+  box-shadow: 0 0 0 2px rgba(var(--primary-warm-rgb), 0.18);
 }
 
 .admin-snb-subitem.active .admin-snb-subitem-count {

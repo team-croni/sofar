@@ -70,8 +70,8 @@
   width: 56px;
   height: 56px;
   border-radius: 18px;
-  background: rgba(212, 163, 115, 0.1);
-  border: 1px solid rgba(212, 163, 115, 0.2);
+  background: rgba(var(--primary-warm-rgb), 0.1);
+  border: 1px solid rgba(var(--primary-warm-rgb), 0.2);
   color: var(--primary-warm);
   display: flex;
   align-items: center;

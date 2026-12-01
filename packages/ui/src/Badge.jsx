@@ -8,9 +8,9 @@ export default function Badge({ children, variant = 'secondary', className = '',
     borderRadius: '999px',
     fontSize: '11px',
     fontWeight: '400',
-    background: variant === 'primary' ? 'rgba(212, 163, 115, 0.15)' : 'rgba(255, 255, 255, 0.06)',
+    background: variant === 'primary' ? 'rgba(var(--primary-warm-rgb), 0.15)' : 'rgba(255, 255, 255, 0.06)',
     color: variant === 'primary' ? 'var(--primary-warm)' : 'var(--text-secondary)',
-    border: variant === 'primary' ? '1px solid rgba(212, 163, 115, 0.3)' : '1px solid var(--border-cozy)',
+    border: variant === 'primary' ? '1px solid rgba(var(--primary-warm-rgb), 0.3)' : '1px solid var(--border-cozy)',
     ...style,
   };
 

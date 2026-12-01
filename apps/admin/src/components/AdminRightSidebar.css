@@ -159,7 +159,7 @@
 }
 
 .sidebar-search-input:focus {
-  border-color: var(--primary-warm);
+  border-color: var(--border-active);
 }
 
 .input-clear-btn {
@@ -660,7 +660,7 @@
   color: var(--primary-warm);
   font-weight: 600;
   flex-shrink: 0;
-  background: rgba(212, 163, 115, 0.15);
+  background: rgba(var(--primary-warm-rgb), 0.15);
   padding: 2px 8px;
   border-radius: 12px;
 }

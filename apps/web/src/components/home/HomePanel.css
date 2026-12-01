@@ -70,7 +70,7 @@
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  border: 3px solid rgba(212, 163, 115, 0.15);
+  border: 3px solid rgba(var(--primary-warm-rgb), 0.15);
   border-top-color: var(--primary-warm, #d4a373);
   animation: home-spin 0.8s linear infinite;
 }

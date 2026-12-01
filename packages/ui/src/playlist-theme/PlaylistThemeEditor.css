@@ -364,7 +364,7 @@
 
 .pe-effect-card.active {
   border-color: var(--primary-warm);
-  background: rgba(212, 163, 115, 0.1);
+  background: rgba(var(--primary-warm-rgb), 0.1);
   color: var(--text-primary);
 }
 
@@ -438,7 +438,7 @@
 }
 
 .np-preview-bg.is-default {
-  background-image: radial-gradient(circle at 50% 40%, rgba(212, 163, 115, 0.22), transparent 65%);
+  background-image: radial-gradient(circle at 50% 40%, rgba(var(--primary-warm-rgb), 0.22), transparent 65%);
   background-color: #1a1715;
 }
 

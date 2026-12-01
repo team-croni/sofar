@@ -181,7 +181,7 @@
   box-sizing: border-box;
   padding: 0.5rem;
   border-radius: 16px;
-  border: 2px dashed rgba(212, 163, 115, 0.1);
+  border: 2px dashed rgba(var(--primary-warm-rgb), 0.1);
 }
 
 @supports (corner-shape: squircle) {
@@ -192,7 +192,7 @@
 }
 
 .sidebar-miniplayer-in-vinyl-msg:hover {
-  border-color: rgba(212, 163, 115, 0.4);
+  border-color: rgba(var(--primary-warm-rgb), 0.4);
 }
 
 .sidebar-miniplayer-in-vinyl-msg .spin-slow {
@@ -896,7 +896,7 @@ html.reduce-motion .playlist-bottom-control-bar.is-entering {
 .tab-content-panel.drag-over:not(.queue-list-panel),
 .track-item-list.drag-over {
   transition: background 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
-  background: rgba(212, 163, 115, 0.06) !important;
+  background: rgba(var(--primary-warm-rgb), 0.06) !important;
 }
 
 .playlist-bottom-control-bar.drag-over * {
@@ -909,7 +909,7 @@ html.reduce-motion .playlist-bottom-control-bar.is-entering {
 
 .empty-list-message.drag-over,
 .empty-list-message.queue.drag-over {
-  background: rgba(212, 163, 115, 0.08);
+  background: rgba(var(--primary-warm-rgb), 0.08);
   color: var(--primary-warm, #d4a373);
   border-radius: 8px;
   transition: var(--transition-fast);
@@ -944,8 +944,8 @@ html.reduce-motion .playlist-bottom-control-bar.is-entering {
   gap: 0.6rem;
   padding: 0.65rem 1rem;
   margin: 0.25rem 1.25rem 0.65rem 1.25rem;
-  background: rgba(212, 163, 115, 0.12);
-  border: 1px solid rgba(212, 163, 115, 0.3);
+  background: rgba(var(--primary-warm-rgb), 0.12);
+  border: 1px solid rgba(var(--primary-warm-rgb), 0.3);
   border-radius: 12px;
   color: var(--primary-warm, #d4a373);
   font-size: 0.82rem;

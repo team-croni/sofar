@@ -92,7 +92,7 @@
 }
 
 .ptm-status.pending {
-  background: rgba(212, 163, 115, 0.12);
+  background: rgba(var(--primary-warm-rgb), 0.12);
   color: var(--primary-warm);
 }
 
@@ -236,7 +236,7 @@
   margin: 16px 8px 0;
   padding: 14px 14px 8px;
   border-radius: 12px;
-  background: rgba(212, 163, 115, 0.06);
+  background: rgba(var(--primary-warm-rgb), 0.06);
 }
 
 .ptm-skipped-head {

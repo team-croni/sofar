@@ -350,7 +350,7 @@
 }
 
 .chart-bar-pillar.theme {
-  background: linear-gradient(180deg, #d4a373, rgba(212, 163, 115, 0.3));
+  background: linear-gradient(180deg, #d4a373, rgba(var(--primary-warm-rgb), 0.3));
 }
 
 .chart-bar-pillar.situation {
@@ -725,8 +725,8 @@
   width: 38px;
   height: 38px;
   border-radius: 11px;
-  background: rgba(212, 163, 115, 0.1);
-  border: 1px solid rgba(212, 163, 115, 0.2);
+  background: rgba(var(--primary-warm-rgb), 0.1);
+  border: 1px solid rgba(var(--primary-warm-rgb), 0.2);
   color: var(--primary-warm);
   display: flex;
   align-items: center;
@@ -1148,7 +1148,7 @@
 }
 
 .daily-rank-badge.rank-3 {
-  color: rgba(212, 163, 115, 0.85);
+  color: rgba(var(--primary-warm-rgb), 0.85);
 }
 
 .daily-rank-badge.rank-normal {

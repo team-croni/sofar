@@ -53,12 +53,12 @@
 /* Unchecked Hover State */
 .sofar-radio-wrapper:hover:not(.is-disabled):not(.is-checked) .sofar-radio-custom {
   border-color: var(--primary-warm, #d4a373);
-  background: rgba(212, 163, 115, 0.12);
+  background: rgba(var(--primary-warm-rgb), 0.12);
 }
 
 .sofar-radio-input:focus-visible ~ .sofar-radio-custom {
-  border-color: var(--primary-warm, #d4a373);
-  box-shadow: 0 0 0 3px rgba(212, 163, 115, 0.25);
+  border-color: var(--border-active);
+  box-shadow: none;
 }
 
 /* Checked State */

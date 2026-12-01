@@ -210,7 +210,7 @@
 }
 
 .ple-tab:focus-visible {
-  outline: 2px solid var(--primary-warm);
+  outline: 2px solid var(--border-active);
   outline-offset: -2px;
   border-radius: 8px;
 }
@@ -385,7 +385,7 @@
 }
 
 .ple-tracks.drag-over-active {
-  border-color: rgba(212, 163, 115, 0.5);
+  border-color: rgba(var(--primary-warm-rgb), 0.5);
 }
 
 .ple-tracks-search {
