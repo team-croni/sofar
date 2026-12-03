@@ -301,7 +301,6 @@ export default function ForYouSection() {
       onPlay={() => playRecommendedTrack(shelf, item, position)}
       onAddQueue={handleAddQueue}
       extraOptions={[notInterestedOption(item, position)]}
-      draggable
     />
   );
 
