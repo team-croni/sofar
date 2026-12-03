@@ -297,7 +297,7 @@ export default function DashboardPage() {
             </div>
 
             {/* ── Section 1: KPI Metric Cards Grid (5-Cols, Standardized Information Architecture) ── */}
-            <div className="dashboard-kpi-grid">
+            <div className="dashboard-kpi-grid admin-stagger">
               {/* Card 1: Total Curations */}
               <KpiCard
                 label="전체 큐레이션"
@@ -429,7 +429,7 @@ export default function DashboardPage() {
                     });
 
                     return (
-                      <div className="mismatch-report-list">
+                      <div className="mismatch-report-list admin-stagger">
                         {sortedTracks.map((report, idx) => {
                           const thumbUrl = report.artwork || report.cover || report.thumbnail || '';
                           const isResolved = report.status === 'resolved';
@@ -506,7 +506,7 @@ export default function DashboardPage() {
                       <p>집계된 일일 재생 통계가 없습니다.</p>
                     </div>
                   ) : (
-                    <div className="daily-songs-grid">
+                    <div className="daily-songs-grid admin-stagger">
                       {dashboardInsights.dailyTopSongs.map((track, idx) => {
                         const rank = track.rank || (idx + 1);
                         const thumbUrl = track.artwork || (track.youtube_video_id ? `https://img.youtube.com/vi/${track.youtube_video_id}/hqdefault.jpg` : '');
@@ -553,7 +553,7 @@ export default function DashboardPage() {
                       <p>집계된 플레이리스트 통계가 없습니다.</p>
                     </div>
                   ) : (
-                    <div className="daily-playlist-list">
+                    <div className="daily-playlist-list admin-stagger">
                       {dashboardInsights.dailyTopPlaylists.map((pl, idx) => {
                         const rank = pl.rank || (idx + 1);
                         return (
@@ -731,7 +731,7 @@ export default function DashboardPage() {
                 </div>
 
                 {/* Progress Breakdown Bars (2x2 Grid) */}
-                <div className="category-bars-list">
+                <div className="category-bars-list admin-stagger">
                   <div className="cat-bar-item">
                     <div className="cat-bar-info">
                       <span className="cat-bar-name">
@@ -825,7 +825,7 @@ export default function DashboardPage() {
                     <p className="empty-state-title">모든 음원의 유튜브 매칭이 완료되었습니다!</p>
                   </div>
                 ) : (
-                  <div className="qc-unmatched-list">
+                  <div className="qc-unmatched-list admin-stagger">
                     {metrics.unmatchedTracks.slice(0, 6).map((track, idx) => {
                       const thumbUrl = track.thumbnail || track.cover || track.cover_url || (track.youtube_video_id ? `https://img.youtube.com/vi/${track.youtube_video_id}/hqdefault.jpg` : '');
                       return (
@@ -893,7 +893,7 @@ export default function DashboardPage() {
                   </Button>
                 </div>
 
-                <div className="activity-list">
+                <div className="activity-list admin-stagger">
                   {metrics.recentCurations.length === 0 ? (
                     <div className="empty-state">
                       <p>등록된 큐레이션이 없습니다.</p>
@@ -948,7 +948,7 @@ export default function DashboardPage() {
                   </Button>
                 </div>
 
-                <div className="activity-list">
+                <div className="activity-list admin-stagger">
                   {metrics.recentUserPlaylists.length === 0 ? (
                     <div className="empty-state">
                       <p>공유된 유저 플레이리스트가 없습니다.</p>

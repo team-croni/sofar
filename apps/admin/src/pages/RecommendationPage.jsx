@@ -337,7 +337,7 @@ export default function RecommendationPage() {
         variant="secondary"
         size="sm"
         onClick={() => refetch()}
-        leadingIcon={isFetching ? <Loader2 size={14} className="rec-spin" /> : <RefreshCw size={14} />}
+        leadingIcon={isFetching ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
       >
         새로고침
       </Button>
@@ -345,13 +345,15 @@ export default function RecommendationPage() {
   );
 
   return (
-    <AdminLayout pageTitle="추천 성과" activeTab="recommendation" headerActions={headerActions}>
+    <AdminLayout
+      pageTitle="추천 성과"
+      activeTab="recommendation"
+      headerActions={headerActions}
+      loading={isLoading}
+      loadingMessage="추천 지표를 불러오고 있습니다"
+    >
       <div className="rec-page">
-        {isLoading ? (
-          <div className="rec-loading">
-            <Loader2 size={22} className="rec-spin" />
-          </div>
-        ) : isError ? (
+        {isLoading ? null : isError ? (
           <div className="rec-notice">
             <AlertTriangle size={16} />
             추천 지표를 불러오지 못했습니다 ({error?.message}). 관리자 키를 확인해 주세요.
@@ -363,7 +365,7 @@ export default function RecommendationPage() {
           </div>
         ) : (
           <>
-            <div className="rec-kpi-grid">
+            <div className="rec-kpi-grid admin-stagger">
               <KpiCard
                 label={`최근 ${days}일 추천 노출`}
                 value={`${num(totals.impressions)}회`}
@@ -545,7 +547,7 @@ export default function RecommendationPage() {
                     size="sm"
                     onClick={() => runAction('train')}
                     disabled={busy === 'train' || data?.trainingRunning}
-                    leadingIcon={busy === 'train' ? <Loader2 size={14} className="rec-spin" /> : <Brain size={14} />}
+                    leadingIcon={busy === 'train' ? <Loader2 size={14} className="animate-spin" /> : <Brain size={14} />}
                   >
                     지금 학습
                   </Button>
@@ -598,7 +600,7 @@ export default function RecommendationPage() {
                     size="sm"
                     onClick={() => runAction('rebuild')}
                     disabled={busy === 'rebuild'}
-                    leadingIcon={busy === 'rebuild' ? <Loader2 size={14} className="rec-spin" /> : <Share2 size={14} />}
+                    leadingIcon={busy === 'rebuild' ? <Loader2 size={14} className="animate-spin" /> : <Share2 size={14} />}
                   >
                     지금 다시 계산
                   </Button>

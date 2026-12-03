@@ -15,18 +15,6 @@
   color: var(--text-muted);
 }
 
-.ple-loading {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  min-height: 320px;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
 /* ── 위 요약 바 ── */
 .ple-top {
   display: flex;

@@ -1,0 +1,142 @@
+/* ── 어드민 모션 기준 ──
+ * 웹 앱 홈의 진입 모션(apps/web/src/styles/animations.css의 pageEnterUp, --page-enter-*)과 같은 값을 쓴다.
+ *
+ * 1. 페이지 등장: 본문(.admin-main)의 바로 아래 요소가 아래에서 살짝 흐릿하게 떠오른다.
+ *    페이지를 옮기거나 로딩이 끝나 내용이 처음 그려질 때 한 번만 움직인다.
+ * 2. 목록 항목: 표의 행(tbody > tr)과 .admin-stagger의 자식이 위에서부터 하나씩 나타난다.
+ *    10번째부터는 지연을 묶어 전체가 0.4초 안에 시작한다.
+ * 3. 로딩: 공용 PageLoading 컴포넌트만 쓴다 (components/PageLoading.jsx).
+ *    400ms 안에 끝나는 로딩은 스피너를 띄우지 않고, 한 번 뜬 스피너는 500ms 유지한다 (hooks/useSpinDelay.js).
+ * 4. 동작 줄이기(prefers-reduced-motion)에서는 등장 모션을 모두 끈다. 스피너는 진행 중임을 알려야 하므로 남긴다.
+ *
+ * fill-mode는 backwards로 써서, 끝난 뒤에는 transform·filter가 남지 않게 한다
+ * (hover 효과나 position: fixed 자식이 영향을 받지 않음).
+ */
+:root {
+  --page-enter-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --page-enter-dur: 0.52s;
+  --enter-item-dur: 0.42s;
+  --enter-item-delay: 60ms;
+  --enter-item-step: 28ms;
+  --spinner-dur: 0.9s;
+}
+
+@keyframes pageEnterUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes adminLoadingIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── 스피너 (모든 인라인 스피너 공용) ── */
+.animate-spin {
+  animation: spin var(--spinner-dur) linear infinite;
+  flex-shrink: 0;
+}
+
+/* ── 1. 페이지 등장 ── */
+.admin-main > * {
+  animation: pageEnterUp var(--page-enter-dur) var(--page-enter-ease) backwards;
+}
+
+/* ── 2. 목록 항목 순차 등장 ── */
+.admin-main tbody > tr,
+.admin-stagger > * {
+  animation: pageEnterUp var(--enter-item-dur) var(--page-enter-ease) backwards;
+  animation-delay: calc(var(--enter-item-delay) + min(var(--enter-i, 9), 9) * var(--enter-item-step));
+}
+.admin-main tbody > tr:nth-child(1), .admin-stagger > :nth-child(1) { --enter-i: 0; }
+.admin-main tbody > tr:nth-child(2), .admin-stagger > :nth-child(2) { --enter-i: 1; }
+.admin-main tbody > tr:nth-child(3), .admin-stagger > :nth-child(3) { --enter-i: 2; }
+.admin-main tbody > tr:nth-child(4), .admin-stagger > :nth-child(4) { --enter-i: 3; }
+.admin-main tbody > tr:nth-child(5), .admin-stagger > :nth-child(5) { --enter-i: 4; }
+.admin-main tbody > tr:nth-child(6), .admin-stagger > :nth-child(6) { --enter-i: 5; }
+.admin-main tbody > tr:nth-child(7), .admin-stagger > :nth-child(7) { --enter-i: 6; }
+.admin-main tbody > tr:nth-child(8), .admin-stagger > :nth-child(8) { --enter-i: 7; }
+.admin-main tbody > tr:nth-child(9), .admin-stagger > :nth-child(9) { --enter-i: 8; }
+
+/* ── 3. 공용 로딩 표시 (PageLoading) ──
+ * 어느 곳이든 그 영역의 가운데에 스피너, 그 아래 문구 한 줄. */
+.admin-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 320px;
+  padding: 24px;
+  box-sizing: border-box;
+  color: var(--text-secondary);
+  text-align: center;
+  /* 띄우는 시점은 JS가 정한다(400ms 지연, hooks/useSpinDelay.js). 뜰 때는 부드럽게 */
+  animation: adminLoadingIn 0.2s ease-out backwards;
+}
+
+/* 지연 시간 동안은 자리만 잡고 보이지 않는다 */
+.admin-loading.is-pending {
+  animation: none;
+}
+
+.admin-loading-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  word-break: keep-all;
+}
+
+/* 본문 전체 로딩: 헤더 아래 본문 영역을 채우고 그 가운데 */
+.admin-main.is-loading {
+  display: flex;
+  flex-direction: column;
+}
+.admin-main > .admin-loading--page {
+  flex: 1;
+  animation: adminLoadingIn 0.2s ease-out backwards;
+}
+.admin-main > .admin-loading--page.is-pending {
+  animation: none;
+}
+
+/* 모달·오른쪽 패널처럼 좁은 곳 */
+.admin-loading--compact {
+  min-height: 160px;
+  gap: 10px;
+  padding: 16px;
+}
+.admin-loading--compact .admin-loading-text {
+  font-size: 12px;
+}
+
+/* ── 4. 동작 줄이기 ── */
+@media (prefers-reduced-motion: reduce) {
+  .admin-main > *,
+  .admin-main tbody > tr,
+  .admin-stagger > *,
+  .admin-loading,
+  .admin-main > .admin-loading--page {
+    animation: none;
+  }
+}

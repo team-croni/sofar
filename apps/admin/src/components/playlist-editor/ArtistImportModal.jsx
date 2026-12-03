@@ -3,6 +3,7 @@ import { AlertCircle, Check, Loader2, Music, RotateCw, Search, X } from 'lucide-
 import { Button, Checkbox, Modal, Radio } from '../ui';
 import { usePlaylistEditor } from './PlaylistEditorContext';
 import './ArtistImportModal.css';
+import PageLoading from '../PageLoading';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 const ARTIST_MAX = 10;
@@ -392,7 +393,7 @@ export default function ArtistImportModal() {
             className="aim-search-btn"
             onClick={handleSearch}
             disabled={!canSearch}
-            leadingIcon={isLoading ? <Loader2 size={14} className="aim-spin" /> : <Search size={14} />}
+            leadingIcon={isLoading ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
           >
             {result ? '다시 찾기' : '곡 찾기'}
           </Button>
@@ -406,10 +407,7 @@ export default function ArtistImportModal() {
         )}
 
         {isLoading && (
-          <div className="aim-loading">
-            <Loader2 size={20} className="aim-spin" />
-            <span>음원 카탈로그에서 대표곡을 고르는 중입니다.</span>
-          </div>
+          <PageLoading variant="compact" message="음원 카탈로그에서 대표곡을 고르고 있습니다" />
         )}
 
         {result && !isLoading && (
@@ -452,7 +450,7 @@ export default function ArtistImportModal() {
                   <div className="aim-list-status">
                     {isMatching ? (
                       <span className="aim-progress">
-                        <Loader2 size={12} className="aim-spin" />
+                        <Loader2 size={12} className="animate-spin" />
                         영상 찾는 중 {doneCount}/{tracks.length}
                       </span>
                     ) : (
@@ -503,7 +501,7 @@ export default function ArtistImportModal() {
                             <span className="aim-duration">{fmtDuration(t.durationSec)}</span>
                           ) : busy ? (
                             <span className="aim-tag">
-                              {t.status === 'matching' && <Loader2 size={11} className="aim-spin" />}
+                              {t.status === 'matching' && <Loader2 size={11} className="animate-spin" />}
                               {STATUS_LABEL[t.status]}
                             </span>
                           ) : (

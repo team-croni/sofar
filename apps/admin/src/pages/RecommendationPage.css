@@ -34,23 +34,6 @@
   color: var(--text-active);
 }
 
-.rec-loading {
-  display: flex;
-  justify-content: center;
-  padding: 80px 0;
-  color: var(--text-secondary);
-}
-
-.rec-spin {
-  animation: rec-spin 0.9s linear infinite;
-}
-
-@keyframes rec-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .rec-notice {
   display: flex;
   align-items: center;

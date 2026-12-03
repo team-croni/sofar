@@ -64,23 +64,7 @@ body {
   border-color: var(--border-active);
 }
 
-/* Spinner Animation Utility Classes */
-.animate-spin {
-  animation: spin 1s linear infinite;
-}
-
-.animate-spin-slow {
-  animation: spin 2s linear infinite;
-}
-
-@keyframes spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
+/* 스피너(.animate-spin)와 등장 모션은 styles/motion.css에 모아 둔다 */
 
 /* ── Custom Drag Ghost Element Style (Compact Drag Preview) ── */
 .custom-drag-ghost {

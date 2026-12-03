@@ -143,6 +143,8 @@ export interface FeedRequestOptions {
   /** 발매 연도 범위 (포함). 하나만 정해도 된다 */
   yearFrom?: number;
   yearTo?: number;
+  /** 요청을 처리하는 시점부터 거슬러 N개월 안에 발표된 곡만 (1–36). 발매일을 모르는 곡은 빠진다 */
+  recentMonths?: number;
   /** 국내 곡만 / 해외 곡만 */
   region?: 'domestic' | 'foreign';
   /** 잘 알려진 곡 위주 / 덜 알려진 곡 위주 */
@@ -156,6 +158,7 @@ export interface FeedRequestOptions {
 }
 
 export const REQUEST_MIN_YEAR = 1950;
+export const REQUEST_MAX_RECENT_MONTHS = 36;
 
 const cleanNames = (v: unknown, max: number): string[] =>
   Array.isArray(v)
@@ -202,6 +205,8 @@ export function normalizeRequestOptions(
     [yearFrom, yearTo] = [yearTo, yearFrom];
   if (yearFrom !== undefined) out.yearFrom = yearFrom;
   if (yearTo !== undefined) out.yearTo = yearTo;
+  const recentMonths = intWithin(r.recentMonths, 1, REQUEST_MAX_RECENT_MONTHS);
+  if (recentMonths !== undefined) out.recentMonths = recentMonths;
   if (r.region === 'domestic' || r.region === 'foreign') out.region = r.region;
   if (r.popularity === 'hits' || r.popularity === 'deep')
     out.popularity = r.popularity;

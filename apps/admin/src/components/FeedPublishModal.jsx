@@ -49,7 +49,7 @@ export default function FeedPublishModal({ playlist, onClose, onPublish }) {
             size="sm"
             onClick={submit}
             disabled={busy || !trimmed || trimmed.length > 100}
-            leadingIcon={busy ? <Loader2 size={14} className="animate-spin-slow" /> : <CheckCircle2 size={14} />}
+            leadingIcon={busy ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
           >
             게시
           </Button>

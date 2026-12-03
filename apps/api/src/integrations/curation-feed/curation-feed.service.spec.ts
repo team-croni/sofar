@@ -499,6 +499,7 @@ describe('외부 피드 카테고리 선택·생성 상한·일괄 처리', () =
     await service.createRequests(['genre:ballad', 'genre:rnb'], {
       yearFrom: 2012,
       yearTo: 2005,
+      recentMonths: '120',
       region: 'domestic',
       popularity: 'unknown',
       trackCount: 999,
@@ -511,6 +512,7 @@ describe('외부 피드 카테고리 선택·생성 상한·일괄 처리', () =
       {
         yearFrom: 2005,
         yearTo: 2012,
+        recentMonths: 36,
         region: 'domestic',
         trackCount: 50,
         excludeTags: ['genre:ost'],

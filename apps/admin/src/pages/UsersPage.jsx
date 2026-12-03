@@ -7,7 +7,6 @@ import {
   Eye,
   Trash2,
   RefreshCw,
-  Loader2,
   Copy,
 } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
@@ -16,6 +15,7 @@ import { useAdmin } from '../context/AdminContext';
 import { useToast } from '../context/ToastContext';
 import './DashboardPage.css';
 import './UsersPage.css';
+import PageLoading from '../components/PageLoading';
 
 // ── 사용자 계정 상태 표준 통합 헬퍼 (Single Source of Truth) ──
 const getUserStatusConfig = (isBanned) => {
@@ -395,10 +395,7 @@ export default function UsersPage() {
           {/* ── Standalone Table Card (Matching CurationsPage .admin-table-card) ── */}
           <div className="users-table-card">
               {isUsersLoading && users.length === 0 ? (
-                <div className="empty-state">
-                  <Loader2 size={24} className="animate-spin-slow" />
-                  <p className="empty-state-text">사용자 목록 불러오는 중...</p>
-                </div>
+                <PageLoading message="사용자 목록을 불러오고 있습니다" />
               ) : filteredUsers.length === 0 ? (
                 <div className="empty-state">
                   <Users size={32} />

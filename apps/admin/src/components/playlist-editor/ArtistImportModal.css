@@ -139,16 +139,6 @@
   margin-left: auto;
 }
 
-.aim-spin {
-  animation: aim-spin 0.9s linear infinite;
-}
-
-@keyframes aim-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .aim-notice {
   display: flex;
   align-items: center;
@@ -173,22 +163,6 @@
 .aim-notice.error {
   background: rgba(229, 115, 115, 0.08);
   color: var(--error);
-}
-
-.aim-loading {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 18px 14px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--text-secondary);
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-
-.aim-loading svg {
-  flex-shrink: 0;
 }
 
 .aim-resolved {

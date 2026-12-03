@@ -9,7 +9,7 @@ import PlaylistCard from '../playlist/PlaylistCard';
 import SharedPlaylistCard from './SharedPlaylistCard';
 import { useShelfImpression } from './ForYouSection';
 
-// 추천: 사용자들이 공유한 플레이리스트를 취향순으로 (서버 추천 목록 'listeners')
+// 추천: 사용자들이 공유한 플레이리스트와 외부 피드 큐레이션을 취향순으로 (서버 추천 목록 'listeners')
 // 장르·테마: sofar가 만든 플레이리스트. 예전 '상황' 분류는 테마로 합쳤다
 const TABS = [
   { id: 'listeners', label: '추천' },
@@ -194,7 +194,7 @@ export default function RecommendedPlaylistsSection() {
       <PlaylistCard
         key={item.id}
         playlist={item.playlist}
-        reason={item.reason}
+        reason={item.reason === '많이 듣는 플레이리스트' ? undefined : item.reason}
         likeCount={item.playlist.likeCount || 0}
         isActive={isActive(item.playlist)}
         onOpen={() => openListenerPlaylist(item, position)}

@@ -39,6 +39,9 @@ export interface CategoryPlaylist {
   now_playing_theme?: Record<string, unknown> | null;
   /** 계절·기념일 큐레이션의 노출 기간 (매년 반복, 'MM-DD'). 기간 밖에는 목록에서 빠진다 */
   season?: SeasonWindow | null;
+  /** 'admin' | 'curation_feed' 등 출처 */
+  source?: string | null;
+  createdAt?: string | null;
 }
 
 export interface MismatchLogItem {
@@ -349,12 +352,16 @@ export class ChartService implements OnModuleInit {
       Authorization: `Bearer ${key}`,
       Accept: 'application/json',
     };
-    // 나중에 추가한 열(now_playing_theme, 노출 기간)이 아직 없는 DB에서도 목록이 비지 않게 차례로 줄여 읽는다
-    for (const select of [
-      `${base},now_playing_theme,season_start,season_end`,
-      `${base},now_playing_theme`,
-      base,
-    ]) {
+    // 나중에 추가한 열(now_playing_theme, 노출 기간, source 등)이 아직 없는 DB에서도 목록이 비지 않게 없는 열만 빼고 다시 읽는다
+    let activeCols = [
+      'now_playing_theme',
+      'season_start',
+      'season_end',
+      'source',
+      'created_at',
+    ];
+    while (true) {
+      const select = [base, ...activeCols].join(',');
       const response = await fetch(
         `${url}/rest/v1/curated_playlists?${filter}&order=display_order.asc&select=${select}`,
         { headers },
@@ -362,17 +369,23 @@ export class ChartService implements OnModuleInit {
       if (response.ok)
         return (await response.json()) as Array<Record<string, unknown>>;
       const text = await response.text().catch(() => '');
-      if (!(
-        response.status === 400 &&
-        /now_playing_theme|season_start|season_end/.test(text)
-      )) {
-        this.logger.warn(
-          `[Curation] Curated playlist fetch failed: HTTP ${response.status}`,
-        );
-        return null;
+      const missing =
+        response.status === 400
+          ? activeCols.filter((col) => text.includes(col))
+          : [];
+      if (missing.length > 0) {
+        activeCols = activeCols.filter((col) => !missing.includes(col));
+        continue;
       }
+      if (response.status === 400 && activeCols.length > 0) {
+        activeCols = [];
+        continue;
+      }
+      this.logger.warn(
+        `[Curation] Curated playlist fetch failed: HTTP ${response.status}`,
+      );
+      return null;
     }
-    return null;
   }
 
   /** 행의 Now Playing 테마 (객체일 때만) */
@@ -417,6 +430,8 @@ export class ChartService implements OnModuleInit {
           tracks,
           now_playing_theme: ChartService.themeOf(row),
           season: seasonOf(row.season_start, row.season_end),
+          source: typeof row.source === 'string' ? row.source : null,
+          createdAt: typeof row.created_at === 'string' ? row.created_at : null,
         };
       });
     } catch (error: any) {
@@ -3092,6 +3107,8 @@ export class ChartService implements OnModuleInit {
           trackCount: tracks.length,
           tracks,
           now_playing_theme: ChartService.themeOf(row),
+          source: typeof row.source === 'string' ? row.source : null,
+          createdAt: typeof row.created_at === 'string' ? row.created_at : null,
         };
       });
     } catch (error: any) {
