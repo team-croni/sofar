@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Play, ListPlus, Link2, EyeOff } from 'lucide-react';
 import { useHomePanel } from '../../hooks/useHomePanel';
 import { useHomeRecommendations } from '../../hooks/useHomeRecommendations';
@@ -18,6 +18,7 @@ const TABS = [
 ];
 
 const LISTENER_SHELF_ID = 'listeners';
+const MIN_RECOMMENDED_DEFAULT = 12;
 const SKELETON_COUNT = 8;
 
 function ListenerSkeleton() {
@@ -45,7 +46,7 @@ export default function RecommendedPlaylistsSection() {
     openSharedPlaylistInSidebar,
   } = useHomePanel();
   const { data, items, shelves, isLoading, logEvent } = useHomeRecommendations();
-  const [activeTab, setActiveTab] = useState('listeners');
+  const [activeTab, setActiveTab] = useState(null);
   const [hiddenIds, setHiddenIds] = useState(() => new Set());
   const gridRef = useRef(null);
 
@@ -69,7 +70,18 @@ export default function RecommendedPlaylistsSection() {
     if (tab.id === 'listeners') return isLoading || listenerItems.length > 0;
     return playlists.some((playlist) => playlist.category === tab.id);
   });
-  const currentTab = tabs.some((tab) => tab.id === activeTab) ? activeTab : tabs[0]?.id;
+  // 추천 목록이 12개 미만이면 기본 활성 탭을 장르 탭으로 둔다
+  const defaultTab = !isLoading
+    && listenerItems.length < MIN_RECOMMENDED_DEFAULT
+    && tabs.some((tab) => tab.id === 'genre')
+    ? 'genre'
+    : 'listeners';
+  useEffect(() => {
+    if (activeTab !== null || isLoading) return;
+    setActiveTab(defaultTab);
+  }, [activeTab, isLoading, defaultTab]);
+  const resolvedTab = activeTab ?? defaultTab;
+  const currentTab = tabs.some((tab) => tab.id === resolvedTab) ? resolvedTab : tabs[0]?.id;
   const isListenerTab = currentTab === 'listeners';
 
   useShelfImpression(
