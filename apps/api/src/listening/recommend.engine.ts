@@ -69,6 +69,8 @@ export interface CandidateTrack {
 export interface CandidatePlaylist {
   id: string;
   kind: 'curated' | 'shared';
+  /** 'admin' | 'curation_feed' 등 큐레이션 출처 */
+  source?: string | null;
   title: string;
   /** 계절·기념일 큐레이션의 노출 기간. 기간 밖 플레이리스트는 서비스가 미리 뺀다 */
   season?: SeasonWindow | null;
@@ -812,9 +814,9 @@ export function recommend(input: EngineInput): EngineOutput {
     pickedPlaylists.push(s);
     pickedPlIds.add(s.pl.id);
   }
-  // 최근 좋아요를 받은 플레이리스트가 먼저, 그다음 최근에 공유된 순
+  // 최근 좋아요를 받은 플레이리스트가 먼저, 그다음 최근에 공유/추가된 순
   const fresh = ownedOut
-    .filter((pl) => pl.kind === 'shared' && !pickedPlIds.has(pl.id))
+    .filter((pl) => isRecommendTabPlaylist(pl) && !pickedPlIds.has(pl.id))
     .sort(
       (a, b) =>
         (statsOf(b)?.likes_14d || 0) - (statsOf(a)?.likes_14d || 0) ||
@@ -933,6 +935,10 @@ interface ShelfContext {
   statsOf: (pl: CandidatePlaylist) => PlaylistStats | undefined;
 }
 
+const isRecommendTabPlaylist = (pl: CandidatePlaylist) =>
+  pl.kind === 'shared' ||
+  (pl.kind === 'curated' && pl.source === 'curation_feed');
+
 /**
  * 홈에 보여 줄 목록(선반)을 나눈다. 앞에 올수록 클릭으로 이어질 가능성이 큰 목록이다.
  *
@@ -941,8 +947,8 @@ interface ShelfContext {
  *           → 취향 저격 믹스 → 지금 인기(안 들어 본 곡) → 두 번째 아티스트 → 두 번째 기준 곡
  *   감상 기록이 없으면: 계절·기념일 → 지금 인기
  * 플레이리스트 목록('listeners', 홈 플레이리스트 섹션의 '추천' 탭):
- *   사용자가 공유한 플레이리스트만. 취향순 앞 8개 → 새로 공유된 것 4개 → 나머지 취향순
- *   (sofar가 만든 플레이리스트는 장르·테마 탭에 있으므로 넣지 않는다)
+ *   사용자가 공유한 플레이리스트와 외부 피드 큐레이션(curation_feed). 취향순 앞 8개 → 새로 공유/추가된 것 4개 → 나머지 취향순
+ *   (그 외 sofar가 직접 만든 플레이리스트는 장르·테마 탭에 있으므로 넣지 않는다)
  *
  * 앞 목록에 나온 곡은 뒤 목록에 다시 넣지 않는다. 너무 짧은 목록은 만들지 않는다.
  * 목록에만 쓰인 곡·플레이리스트는 shelfItems로 따로 돌려준다 (items는 그대로 둔다).
@@ -1161,11 +1167,15 @@ function buildShelves(ctx: ShelfContext): {
     reason:
       (ctx.statsOf(pl)?.likes_14d || 0) > 0
         ? '요즘 좋아요를 받는 플레이리스트'
-        : '새로 공유된 플레이리스트',
+        : pl.kind === 'curated'
+          ? '새로 추가된 큐레이션'
+          : '새로 공유된 플레이리스트',
   }));
 
   const listenerShelf = () => {
-    const scored = ctx.scoredPlaylists.filter((s) => s.pl.kind === 'shared');
+    const scored = ctx.scoredPlaylists.filter((s) =>
+      isRecommendTabPlaylist(s.pl),
+    );
     return playlistShelf(
       'listeners',
       '추천 플레이리스트',

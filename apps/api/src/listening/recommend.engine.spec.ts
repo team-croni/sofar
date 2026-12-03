@@ -379,12 +379,23 @@ describe('recommend.engine shelves', () => {
     expect(out.shelves.some((s) => s.id.startsWith('artist:'))).toBe(false);
   });
 
-  it('puts only listener-shared playlists in the listeners shelf', () => {
-    const out = recommend(shelfInput({ history, similar }));
+  it('puts only listener-shared playlists and curation_feed playlists in the listeners shelf', () => {
+    const feedPl: CandidatePlaylist = {
+      id: 'cf:genre:indie',
+      kind: 'curated',
+      source: 'curation_feed',
+      title: '인디 피드',
+      tracks: [t('밤편지', 'IU'), t('좋은 날', 'IU')],
+    };
+    const input = shelfInput({ history, similar });
+    const out = recommend({
+      ...input,
+      playlists: [feedPl, ...input.playlists],
+    });
     const listeners = out.shelves.find((s) => s.id === 'listeners');
     expect(listeners).toMatchObject({ type: 'playlist' });
-    // sofar가 만든 플레이리스트(curated)와 내 플레이리스트는 빠진다
-    expect(listeners?.itemIds).toEqual(['shared:fresh']);
+    // 일반 sofar curated와 내 플레이리스트는 빠지고, shared + curation_feed만 들어간다
+    expect(listeners?.itemIds).toEqual(['curated:cf:genre:indie', 'shared:fresh']);
     expect(out.shelves.filter((s) => s.type === 'playlist')).toHaveLength(1);
   });
 
