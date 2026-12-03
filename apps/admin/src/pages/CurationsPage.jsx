@@ -8,6 +8,7 @@ import FeedPublishModal from '../components/FeedPublishModal';
 import { useAdmin } from '../context/AdminContext';
 import { useToast } from '../context/ToastContext';
 import './CurationsPage.css';
+import PageLoading from '../components/PageLoading';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 const WEB_URL = import.meta.env.VITE_WEB_URL || 'http://localhost:5173';
@@ -462,7 +463,7 @@ export default function CurationsPage() {
                 size="sm"
                 disabled={bulkBusy}
                 onClick={() => handleBulk('publish')}
-                leadingIcon={bulkBusy ? <Loader2 size={13} className="animate-spin-slow" /> : <CheckCircle2 size={13} />}
+                leadingIcon={bulkBusy ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />}
               >
                 게시
               </Button>
@@ -483,10 +484,7 @@ export default function CurationsPage() {
 
           {activeTab === 'user_shared' ? (
             isUserLoading ? (
-              <div className="empty-state">
-                <Loader2 size={24} className="animate-spin-slow" />
-                <p className="empty-state-text">공유 플레이리스트 불러오는 중...</p>
-              </div>
+              <PageLoading message="공유 플레이리스트를 불러오고 있습니다" />
             ) : userPlaylists.length === 0 ? (
               <div className="empty-state">
                 <ListMusic size={32} className="empty-state-icon" />
@@ -590,10 +588,7 @@ export default function CurationsPage() {
               </div>
             )
           ) : isLoading ? (
-            <div className="empty-state">
-              <Loader2 size={24} className="animate-spin-slow" />
-              <p className="empty-state-text">플레이리스트 불러오는 중...</p>
-            </div>
+            <PageLoading message="플레이리스트를 불러오고 있습니다" />
           ) : filteredPlaylists.length === 0 ? (
             <div className="empty-state">
               <ListMusic size={40} className="empty-state-icon" />

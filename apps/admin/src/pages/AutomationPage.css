@@ -1,38 +1,35 @@
 /* ── 자동화 설정 ──
  * 한글이 단어 중간에서 끊기지 않게(keep-all), 버튼·배지·칩은 한 줄을 지키고(nowrap),
  * 긴 이름은 줄바꿈 대신 말줄임(…)으로 자른다. 좁은 화면에서는 줄 단위로 내려간다.
+ * 다른 페이지처럼 본문 전체 너비를 쓰고, 설정 카드(자동 발행·받기 규칙)는
+ * 본문이 넓을 때(1100px 이상) 나란히 두 칸으로 놓아 설정 이름과 값이 멀어지지 않게 한다.
  */
 .auto-page {
   display: flex;
   flex-direction: column;
   gap: 20px;
-  max-width: 880px;
   padding-bottom: 40px;
   word-break: keep-all;
   overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+
+.auto-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@container (min-width: 1100px) {
+  .auto-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .auto-page button,
 .auto-page .sofar-checkbox-label {
   white-space: nowrap;
-}
-
-.auto-loading {
-  display: flex;
-  justify-content: center;
-  padding: 80px 0;
-  color: var(--text-secondary);
-}
-
-.auto-spin {
-  animation: auto-spin 0.9s linear infinite;
-  flex-shrink: 0;
-}
-
-@keyframes auto-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .auto-muted {
@@ -573,6 +570,11 @@
   font-size: 11px;
 }
 
+/* 칩 줄 아래에 붙는 안내 (태그 그룹의 오른쪽 칸) */
+.auto-tag-group > .auto-options-hint {
+  grid-column: 2;
+}
+
 .auto-options-foot {
   display: flex;
   justify-content: flex-end;
@@ -590,6 +592,10 @@
   .auto-options .auto-tag-group {
     grid-template-columns: 1fr;
     gap: 4px;
+  }
+
+  .auto-tag-group > .auto-options-hint {
+    grid-column: auto;
   }
 
   .auto-tag-type {

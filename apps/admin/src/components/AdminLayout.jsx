@@ -4,6 +4,8 @@ import { Button, Input, Logo } from './ui';
 import AdminHeader from './AdminHeader';
 import AdminSidebar from './AdminSidebar';
 import AdminRightSidebar from './AdminRightSidebar';
+import PageLoading from './PageLoading';
+import useSpinDelay from '../hooks/useSpinDelay';
 import { useAdmin } from '../context/AdminContext';
 import { useToast } from '../context/ToastContext';
 import './AdminSidebar.css';
@@ -18,6 +20,9 @@ export default function AdminLayout({
   onTabChange,
   // true면 본문이 화면 높이에 맞춰지고 페이지 대신 안쪽 패널이 스크롤된다 (편집 화면)
   fill = false,
+  // true면 본문 대신 공용 로딩 표시를 본문 영역 가운데에 둔다 (페이지 전체를 처음 불러올 때)
+  loading = false,
+  loadingMessage = '',
 }) {
   const { isLoggedIn, login, isRightSidebarOpen } = useAdmin();
   const { showErrorToast, showSuccessToast } = useToast();
@@ -27,6 +32,10 @@ export default function AdminLayout({
   const [keyInput, setKeyInput] = useState('');
   const [authError, setAuthError] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
+
+  // 빠른 로딩에서는 스피너 없이 바로 본문을 그리고, 한 번 뜬 스피너는 잠깐 유지한다 (hooks/useSpinDelay.js)
+  const showLoader = useSpinDelay(loading);
+  const isHolding = loading || showLoader;
 
   // 탭 자동 계산
   const categoryParam = searchParams.get('category');
@@ -102,8 +111,8 @@ export default function AdminLayout({
           {headerActions}
         </AdminHeader>
 
-        <main className={`admin-main ${fill ? 'is-fill' : ''}`}>
-          {children}
+        <main className={`admin-main ${fill ? 'is-fill' : ''} ${isHolding ? 'is-loading' : ''}`}>
+          {isHolding ? <PageLoading variant="page" message={loadingMessage} visible={showLoader} /> : children}
         </main>
       </div>
       <AdminRightSidebar />

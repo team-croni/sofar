@@ -9,7 +9,6 @@ import {
   Trash2,
   Edit2,
   RefreshCw,
-  Loader2,
   Clock,
   ArrowUp,
   ArrowDown,
@@ -24,6 +23,7 @@ import { useToast } from '../context/ToastContext';
 import './DashboardPage.css';
 import './UsersPage.css';
 import './SearchRankingPage.css';
+import PageLoading from '../components/PageLoading';
 
 // ── 순위 변동 뱃지 컴포넌트 (UsersPage .user-status-pill 규격) ──
 const RankDiffBadge = ({ status, diff }) => {
@@ -508,10 +508,7 @@ export default function SearchRankingPage() {
           <div className="sr-table-card">
               {/* 초기 데이터 로딩 상태 (모든 탭 공통) */}
               {isSearchRankingLoading && trendingKeywords.length === 0 && trendingArtists.length === 0 && recentLogs.length === 0 ? (
-                <div className="empty-state">
-                  <Loader2 size={24} className="animate-spin-slow" />
-                  <p className="empty-state-text">검색어 랭킹 데이터 불러오는 중...</p>
-                </div>
+                <PageLoading message="검색어 순위를 불러오고 있습니다" />
               ) : (<>
 
               {/* [TAB 1] 실시간 검색어 순위 */}

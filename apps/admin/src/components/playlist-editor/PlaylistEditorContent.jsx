@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Info, Image as ImageIcon, Loader2, Wallpaper } from 'lucide-react';
+import { Info, Image as ImageIcon, Wallpaper } from 'lucide-react';
 import { hasCustomTheme } from '@sofar/ui';
 import AdminLayout from '../AdminLayout';
 import { usePlaylistEditor } from './PlaylistEditorContext';
@@ -39,13 +39,14 @@ export default function PlaylistEditorContent() {
   ];
 
   return (
-    <AdminLayout pageTitle={pageBreadcrumbText} activeTab={activeTab} fill>
-      {isLoading ? (
-        <div className="ple-loading">
-          <Loader2 size={28} className="animate-spin-slow" />
-          <p>플레이리스트 데이터를 불러오는 중...</p>
-        </div>
-      ) : (
+    <AdminLayout
+      pageTitle={pageBreadcrumbText}
+      activeTab={activeTab}
+      fill
+      loading={isLoading}
+      loadingMessage="플레이리스트를 불러오고 있습니다"
+    >
+      {isLoading ? null : (
         <form onSubmit={handleSubmit} className="ple">
           <EditorHeaderBar />
 

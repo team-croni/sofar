@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App.jsx';
 import '@sofar/ui/styles/variables.css';
 import './styles/global.css';
+import './styles/motion.css';
 
 const queryClient = new QueryClient({
   defaultOptions: {

@@ -10,6 +10,7 @@ import { Button, Input, Modal, YoutubeIcon } from './ui';
 import { useAdmin } from '../context/AdminContext';
 import { setDragGhost } from '../utils/dragUtils';
 import './AdminRightSidebar.css';
+import PageLoading from './PageLoading';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
@@ -625,10 +626,7 @@ export default function AdminRightSidebar() {
 
             <div className="sidebar-results-container scrollbar-none">
               {songLoading ? (
-                <div className="sidebar-state-empty">
-                  <Loader2 size={24} className="animate-spin" />
-                  <p>음원 검색 중...</p>
-                </div>
+                <PageLoading variant="compact" message="음원을 검색하고 있습니다" />
               ) : songResults.length > 0 ? (
                 <div className="song-result-list">
                   {songResults.map((song) => (
@@ -787,10 +785,7 @@ export default function AdminRightSidebar() {
 
             <div className="sidebar-results-container scrollbar-none">
               {youtubeLoading ? (
-                <div className="sidebar-state-empty">
-                  <Loader2 size={24} className="animate-spin" />
-                  <p>유튜브 영상 검색 중...</p>
-                </div>
+                <PageLoading variant="compact" message="유튜브 영상을 검색하고 있습니다" />
               ) : youtubeResults.length > 0 ? (
                 <div className="youtube-result-list">
                   {youtubeResults.map((yt, idx) => (
@@ -1214,10 +1209,7 @@ export default function AdminRightSidebar() {
               </div>
 
               {songYoutubeLoading ? (
-                <div className="detail-recommend-loading">
-                  <Loader2 size={18} className="animate-spin" />
-                  <span>최적의 매칭 후보 영상 검색 중...</span>
-                </div>
+                <PageLoading variant="compact" message="매칭 후보 영상을 찾고 있습니다" />
               ) : songYoutubeCandidates.length > 0 ? (
                 <div className="detail-recommend-list">
                   {(() => {

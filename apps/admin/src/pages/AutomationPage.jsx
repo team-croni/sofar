@@ -58,6 +58,7 @@ const comboKeyOf = (picked) =>
 const EMPTY_OPTIONS = {
   yearFrom: '',
   yearTo: '',
+  recentMonths: '',
   region: '',
   popularity: '',
   trackCount: '',
@@ -70,6 +71,13 @@ const REGION_CHOICES = [
   ['', '상관없음'],
   ['domestic', '국내 곡'],
   ['foreign', '해외 곡'],
+];
+const RECENT_CHOICES = [
+  ['', '상관없음'],
+  ['3', '최근 3개월'],
+  ['6', '최근 6개월'],
+  ['12', '최근 1년'],
+  ['24', '최근 2년'],
 ];
 const POPULARITY_CHOICES = [
   ['', '상관없음'],
@@ -89,6 +97,8 @@ function toRequestOptions(o) {
   const yt = intOrNull(o.yearTo);
   if (yf !== null) out.yearFrom = yf;
   if (yt !== null) out.yearTo = yt;
+  const rm = intOrNull(o.recentMonths);
+  if (rm !== null) out.recentMonths = rm;
   if (o.region) out.region = o.region;
   if (o.popularity) out.popularity = o.popularity;
   const tc = intOrNull(o.trackCount);
@@ -118,6 +128,7 @@ function describeOptions(o, tagLabelOf) {
           : `${o.yearTo}년 이전`,
     );
   }
+  if (o.recentMonths != null) parts.push(`최근 ${o.recentMonths}개월 발표곡`);
   if (o.region === 'domestic') parts.push('국내 곡');
   if (o.region === 'foreign') parts.push('해외 곡');
   if (o.popularity === 'hits') parts.push('잘 알려진 곡 위주');
@@ -413,7 +424,7 @@ export default function AutomationPage() {
       size="sm"
       onClick={handleSave}
       disabled={!form || isSaving || (!isDirty && data?.configured) || Boolean(error)}
-      leadingIcon={isSaving ? <Loader2 size={14} className="auto-spin" /> : <Save size={14} />}
+      leadingIcon={isSaving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
     >
       저장
     </Button>
@@ -422,15 +433,19 @@ export default function AutomationPage() {
   const running = data?.run?.pending > 0;
   const lastRun = data?.run?.last;
   const publishOff = !form?.publishEnabled;
+  // 로딩 중에는 AdminLayout이 공용 로딩 표시를 보여 준다. 본문은 form이 생긴 뒤에만 그린다
+  const isPageLoading = isLoading || (!form && !isError);
 
   return (
-    <AdminLayout pageTitle="자동화 설정" activeTab="automation" headerActions={headerActions}>
+    <AdminLayout
+      pageTitle="자동화 설정"
+      activeTab="automation"
+      headerActions={headerActions}
+      loading={isPageLoading}
+      loadingMessage="자동화 설정을 불러오고 있습니다"
+    >
       <div className="auto-page">
-        {isLoading || (!form && !isError) ? (
-          <div className="auto-loading">
-            <Loader2 size={22} className="auto-spin" />
-          </div>
-        ) : isError ? (
+        {isPageLoading ? null : isError ? (
           <div className="auto-notice error">
             <AlertTriangle size={16} />
             설정을 불러오지 못했습니다. 관리자 키와 API 서버를 확인해 주세요.
@@ -451,7 +466,7 @@ export default function AutomationPage() {
             )}
 
             {/* ── 한눈에 보는 상태 (다른 페이지와 같은 상단 카드) ── */}
-            <div className="auto-kpi-grid">
+            <div className="auto-kpi-grid admin-stagger">
               <KpiCard
                 label="피드"
                 value={form.enabled ? '받는 중' : '꺼짐'}
@@ -474,7 +489,7 @@ export default function AutomationPage() {
                 subText={lastRun ? formatTime(lastRun.receivedAt) : '아직 받은 플레이리스트가 없습니다'}
                 tagText={running ? `${lastRun?.playlists ?? ''}개 처리 중` : lastRun ? (lastRun.error ? '확인 필요' : '완료') : undefined}
                 tagVariant={running ? 'info' : lastRun?.error ? 'warning' : 'success'}
-                topRight={running ? <Loader2 size={18} className="auto-spin" /> : <Inbox size={18} />}
+                topRight={running ? <Loader2 size={18} className="animate-spin" /> : <Inbox size={18} />}
                 title={lastRun?.error || undefined}
               />
             </div>
@@ -523,7 +538,7 @@ export default function AutomationPage() {
                   {optionCount > 0 ? (
                     <span className="auto-options-active">{optionSummary}</span>
                   ) : (
-                    <span className="auto-muted">발매 연도 · 국내/해외 · 알려진 정도 · 제외 태그 · 아티스트</span>
+                    <span className="auto-muted">발매 연도 · 최근 발표곡 · 국내/해외 · 알려진 정도 · 제외 태그 · 아티스트</span>
                   )}
                 </summary>
                 <div className="auto-options-body">
@@ -555,6 +570,25 @@ export default function AutomationPage() {
                       />
                       <span className="auto-muted auto-options-hint">연도를 모르는 곡은 빠집니다</span>
                     </div>
+                  </div>
+
+                  <div className="auto-tag-group">
+                    <span className="auto-tag-type">최근 발표곡</span>
+                    <div className="auto-tag-chips" role="radiogroup" aria-label="최근 발표곡">
+                      {RECENT_CHOICES.map(([v, label]) => (
+                        <button
+                          key={v || 'any'}
+                          type="button"
+                          role="radio"
+                          aria-checked={opts.recentMonths === v}
+                          className={`auto-chip ${opts.recentMonths === v ? 'is-selected' : ''}`}
+                          onClick={() => updateOpts({ recentMonths: v })}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="auto-muted auto-options-hint">만드는 날 기준 · 발매일을 모르는 곡은 빠집니다</span>
                   </div>
 
                   <div className="auto-tag-group">
@@ -728,7 +762,7 @@ export default function AutomationPage() {
                     size="sm"
                     onClick={requestNow}
                     disabled={!pickedKey || isRequesting}
-                    leadingIcon={isRequesting ? <Loader2 size={14} className="auto-spin" /> : <Sparkles size={14} />}
+                    leadingIcon={isRequesting ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
                   >
                     만들기
                   </Button>
@@ -773,7 +807,7 @@ export default function AutomationPage() {
                               </td>
                               <td className="center">
                                 <span className={`auto-pill is-${r.status}`}>
-                                  {busy && <Loader2 size={11} className="auto-spin" />}
+                                  {busy && <Loader2 size={11} className="animate-spin" />}
                                   {st.label}
                                 </span>
                               </td>
@@ -807,6 +841,8 @@ export default function AutomationPage() {
               )}
             </SectionCard>
 
+            {/* 설정 카드 두 개: 넓은 화면에서는 나란히 두 칸 (설정 줄이 길어지지 않게) */}
+            <div className="auto-columns">
             {/* ── 자동 발행 ── */}
             <SectionCard
               className={publishOff ? 'is-off' : ''}
@@ -988,6 +1024,7 @@ export default function AutomationPage() {
                 ))}
               </div>
             </SectionCard>
+            </div>
           </>
         )}
       </div>

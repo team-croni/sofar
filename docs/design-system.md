@@ -43,6 +43,15 @@
 * **Transitions**:
   * `--transition-smooth: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);` (패널 및 주요 카드 이동/전환용)
   * `--transition-fast: all 0.1s ease;` (버튼, 링크, 입력창 등의 빠른 상태 전환용 - 반응 속도를 100ms로 높여 쾌적한 피드백 제공)
+* **등장 모션 (웹 홈과 어드민 공통 값)**:
+  * `pageEnterUp`: 아래에서 12px 떠오르며 흐림(4px)이 걷힌다. `--page-enter-dur: 0.52s`, `--page-enter-ease: cubic-bezier(0.22, 1, 0.36, 1)`, fill-mode는 `backwards`.
+  * 목록 항목은 `--enter-item-dur: 0.42s`로 위에서부터 하나씩 나타나고, 항목마다 28ms씩 늦게(첫 항목 60ms) 시작한다. 10번째부터는 지연을 묶는다.
+  * `prefers-reduced-motion: reduce`에서는 등장 모션을 끈다. 진행 중임을 알리는 스피너는 남긴다.
+* **어드민 로딩 표시와 모션** (`apps/admin/src/styles/motion.css`, `apps/admin/src/components/PageLoading.jsx`):
+  * 로딩은 공용 `PageLoading`만 쓴다. 스피너(22px, 0.9초 1회전)와 그 아래 문구 한 줄을, 불러올 콘텐츠가 들어갈 영역의 가운데에 둔다. 문구는 "~를 불러오고 있습니다"처럼 쓴다.
+  * 페이지 전체를 처음 불러올 때는 `AdminLayout`의 `loading`/`loadingMessage`를 쓴다 (헤더 아래 본문 영역 가운데). 목록·표 카드만 불러올 때는 `<PageLoading />`(최소 높이 320px), 모달·오른쪽 패널은 `variant="compact"`(최소 높이 160px).
+  * 짧은 로딩이 깜빡이지 않게 로딩 표시는 150ms 뒤에 나타난다.
+  * 본문(`.admin-main`)의 바로 아래 요소는 `pageEnterUp`으로 나타나고, 표의 행(`tbody > tr`)과 `.admin-stagger`의 자식은 순차 지연으로 나타난다. 버튼 안 스피너는 `.animate-spin`을 쓴다.
 
 ---
 

@@ -1,7 +1,8 @@
 import React from 'react';
 import { Modal, Button, Select, Checkbox } from '../ui';
-import { Loader2, Music } from 'lucide-react';
+import { Music } from 'lucide-react';
 import { usePlaylistEditor } from './PlaylistEditorContext';
+import PageLoading from '../PageLoading';
 
 export default function TrackPickerModal() {
   const {
@@ -70,10 +71,7 @@ export default function TrackPickerModal() {
           </div>
 
           {isPopularLoading ? (
-            <div className="picker-loading-container">
-              <Loader2 size={24} className="animate-spin" />
-              <p className="picker-loading-text">인기 곡 불러오는 중...</p>
-            </div>
+            <PageLoading variant="compact" message="인기 곡을 불러오고 있습니다" />
           ) : (
             <div className="picker-scroll-list scrollbar-none">
               {popularTracks.map((t, idx) => {
