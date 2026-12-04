@@ -17,7 +17,7 @@ import { supportsPlaylistSignals } from '../../utils/playlistSignals';
 import { usePlaylistLikeCounts } from '../../hooks/usePlaylistLikeCounts';
 import { extractMetadataWithLocalLLM, cleanYoutubeMetadata, searchYoutube, fetchVideoDurations } from '../../utils/youtube';
 import { durationCache } from '../../utils/durationCache';
-import { extractTracksFromDragData, handleTrackDragStart } from '../../utils/dragUtils';
+import { extractTracksFromDragData, handleTrackDragStart, isInteractiveDragTarget, createCustomDragGhost } from '../../utils/dragUtils';
 import { isMatchTrack } from '../../utils/trackUtils';
 import { isShareablePlaylistId, copyPlaylistShareUrl } from '../../utils/shareLink';
 import { Button, Logo, Dropdown } from '../ui';
@@ -29,7 +29,8 @@ import {
   usePlaylistPreviewsQuery, 
   useCreatePlaylistMutation, 
   useUpdatePlaylistMutation, 
-  useDeletePlaylistMutation 
+  useDeletePlaylistMutation,
+  useReorderPlaylistsMutation,
 } from '../../hooks/usePlaylists';
 import { 
   usePlaylistTracksQuery, 
@@ -171,6 +172,7 @@ export default function PlaylistManager() {
   const createPlaylistMutation = useCreatePlaylistMutation();
   const updatePlaylistMutation = useUpdatePlaylistMutation();
   const deletePlaylistMutation = useDeletePlaylistMutation();
+  const reorderPlaylistsMutation = useReorderPlaylistsMutation();
   const addTracksMutation = useAddTracksMutation();
   const deleteTrackMutation = useDeleteTrackMutation();
   const clearPlaylistTracksMutation = useClearPlaylistTracksMutation();
@@ -350,6 +352,67 @@ export default function PlaylistManager() {
         isNavigatingBackRef.current = false;
       }, viewTransitionMs());
     });
+  };
+
+  // 내 플레이리스트 순서 바꾸기: 끌고 있는 플레이리스트, 놓을 자리(카드 앞/뒤)
+  const [reorderDragId, setReorderDragId] = useState(null);
+  const [reorderOver, setReorderOver] = useState(null);
+
+  const handlePlaylistReorderStart = (e, playlist) => {
+    if (isInteractiveDragTarget(e)) {
+      e.preventDefault();
+      return;
+    }
+    e.dataTransfer.setData('application/x-sofar-playlist-order', String(playlist.id));
+    e.dataTransfer.effectAllowed = 'move';
+    // 고스트는 다른 곳의 플레이리스트 끌기와 같은 모양 (커버 · 이름 · 곡 수)
+    const tracks = playlistPreviews[playlist.id] || [];
+    const ghostEl = createCustomDragGhost({
+      custom_title: playlist.title,
+      custom_artist: playlist.is_public ? '공유 중' : '비공개',
+      cover: playlist.cover_url || playlist.cover || tracks[0]?.artwork || tracks[0]?.thumbnail,
+      youtube_video_id: tracks[0]?.youtube_video_id,
+    }, tracks.length);
+    if (ghostEl && e.dataTransfer.setDragImage) {
+      e.dataTransfer.setDragImage(ghostEl, 0, 0);
+      setTimeout(() => ghostEl.remove(), 0);
+    }
+    setReorderDragId(playlist.id);
+  };
+
+  const handlePlaylistReorderOver = (e, playlistId) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    if (playlistId === reorderDragId) {
+      if (reorderOver) setReorderOver(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const side = e.clientX < rect.left + rect.width / 2 ? 'before' : 'after';
+    if (reorderOver?.id !== playlistId || reorderOver?.side !== side) {
+      setReorderOver({ id: playlistId, side });
+    }
+  };
+
+  const endPlaylistReorder = () => {
+    setReorderDragId(null);
+    setReorderOver(null);
+  };
+
+  const handlePlaylistReorderDrop = (e, playlistId) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const draggedId = reorderDragId;
+    const side = reorderOver?.id === playlistId ? reorderOver.side : 'before';
+    endPlaylistReorder();
+    if (!draggedId || draggedId === playlistId) return;
+    const ids = playlists.map((pl) => pl.id).filter((id) => id !== draggedId);
+    const targetIndex = ids.indexOf(playlistId);
+    if (targetIndex < 0) return;
+    ids.splice(side === 'after' ? targetIndex + 1 : targetIndex, 0, draggedId);
+    const unchanged = ids.every((id, i) => id === playlists[i]?.id);
+    if (!unchanged) reorderPlaylistsMutation.mutate(ids);
   };
 
   // 홈 화면 트랙 드래그앤드롭 드롭 타겟 상태 & 핸들러
@@ -2205,8 +2268,10 @@ export default function PlaylistManager() {
                             subText={pl.is_public ? '공유 중' : '비공개'}
                             likeCount={pl.is_public ? (likeCounts[pl.id] || 0) : 0}
                             menuOptions={folderDropdownOptions}
-                            draggable={false}
-                            className={`${gridIntroDone ? '' : 'stagger-fade-item'} ${isEnteringThisFolder ? 'entering-zoom' : ''} ${dragOverFolderId === pl.id ? 'is-drop-target' : ''} ${isProcessingThis ? 'is-processing' : ''}`}
+                            // 끌어서 순서를 바꾼다 (곡을 끌어다 놓는 것과는 따로 처리)
+                            draggable={!isAddingBatchTracks}
+                            onDragStart={(e) => handlePlaylistReorderStart(e, pl)}
+                            className={`${gridIntroDone ? '' : 'stagger-fade-item'} ${isEnteringThisFolder ? 'entering-zoom' : ''} ${dragOverFolderId === pl.id ? 'is-drop-target' : ''} ${isProcessingThis ? 'is-processing' : ''} ${reorderDragId === pl.id ? 'is-reorder-dragging' : ''} ${reorderOver?.id === pl.id ? `is-reorder-${reorderOver.side}` : ''}`}
                             style={getStaggerStyle(plIdx)}
                             onOpen={() => !isAddingBatchTracks && handleSelectPlaylistFolder(pl.id)}
                             coverOverlay={isProcessingThis ? (
@@ -2218,9 +2283,19 @@ export default function PlaylistManager() {
                               </div>
                             ) : null}
                             rootProps={{
-                              onDragOver: (e) => !isAddingBatchTracks && handleFolderDragOver(e, pl.id),
-                              onDragLeave: (e) => !isAddingBatchTracks && handleFolderDragLeave(e, pl.id),
-                              onDrop: (e) => !isAddingBatchTracks && handleFolderDrop(e, pl),
+                              onDragOver: (e) => {
+                                if (reorderDragId) handlePlaylistReorderOver(e, pl.id);
+                                else if (!isAddingBatchTracks) handleFolderDragOver(e, pl.id);
+                              },
+                              onDragLeave: (e) => {
+                                if (reorderDragId) return;
+                                if (!isAddingBatchTracks) handleFolderDragLeave(e, pl.id);
+                              },
+                              onDrop: (e) => {
+                                if (reorderDragId) handlePlaylistReorderDrop(e, pl.id);
+                                else if (!isAddingBatchTracks) handleFolderDrop(e, pl);
+                              },
+                              onDragEnd: endPlaylistReorder,
                             }}
                           />
                         );

@@ -4,6 +4,36 @@ import { supabase } from '../contexts/AuthContext';
 import { useAuth } from '../contexts/AuthContext';
 import { normalizeTheme, saveLocalPlaylistTheme } from '../utils/nowPlayingTheme';
 
+/** 사용자가 끌어서 정한 플레이리스트 순서를 DB에 저장하지 못했을 때(열 추가 전) 쓰는 기기 저장 키 */
+const playlistOrderKey = (userId) => `sofar_playlist_order_${userId}`;
+
+/**
+ * 내 플레이리스트 순서: 끌어서 정한 순서(sort_order)가 있으면 그 순서, 없는 것은 뒤에 만든 순서대로.
+ * DB에 순서 열이 없으면 이 기기에 저장해 둔 순서를 쓴다.
+ */
+function applyPlaylistOrder(list, userId) {
+  if (!Array.isArray(list) || list.length < 2) return list || [];
+  const hasDbOrder = list.some((pl) => Number.isFinite(pl?.sort_order));
+  let rankOf = (pl) => (Number.isFinite(pl?.sort_order) ? pl.sort_order : Infinity);
+  if (!hasDbOrder && userId) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(playlistOrderKey(userId)) || '[]');
+      if (Array.isArray(saved) && saved.length > 0) {
+        const index = new Map(saved.map((id, i) => [String(id), i]));
+        rankOf = (pl) => index.get(String(pl.id)) ?? Infinity;
+      }
+    } catch (e) {}
+  }
+  return list
+    .map((pl, i) => ({ pl, i }))
+    .sort((a, b) => {
+      const ra = rankOf(a.pl);
+      const rb = rankOf(b.pl);
+      return ra === rb ? a.i - b.i : ra - rb;
+    })
+    .map(({ pl }) => pl);
+}
+
 export function usePlaylistsQuery() {
   const { user } = useAuth();
 
@@ -44,7 +74,7 @@ export function usePlaylistsQuery() {
             return [newPl];
           }
         }
-        return data || [];
+        return applyPlaylistOrder(data || [], user.id);
       } else {
         const localPl = localStorage.getItem('sofar_playlists');
         if (localPl) {
@@ -186,6 +216,62 @@ export function useCreatePlaylistMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['playlists'] });
       queryClient.invalidateQueries({ queryKey: ['home-top-feed'] });
+    },
+  });
+}
+
+/**
+ * 내 플레이리스트 순서 바꾸기 (사이드바에서 끌어 놓기).
+ * 화면은 바로 바꾸고, 로그인 상태면 각 플레이리스트의 sort_order를 저장한다.
+ * DB에 sort_order 열이 아직 없으면 이 기기에만 순서를 저장한다. 게스트는 기기 저장 목록의 순서를 바꾼다.
+ */
+export function useReorderPlaylistsMutation() {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const queryKey = ['playlists', user?.id || 'guest'];
+  const isMember = Boolean(user && !user.isGuest && supabase);
+
+  return useMutation({
+    mutationFn: async (orderedIds) => {
+      if (isMember) {
+        const results = await Promise.all(
+          orderedIds.map((id, index) =>
+            supabase.from('playlists').update({ sort_order: index }).eq('id', id).eq('user_id', user.id),
+          ),
+        );
+        if (results.some((r) => r.error)) {
+          localStorage.setItem(playlistOrderKey(user.id), JSON.stringify(orderedIds));
+        } else {
+          localStorage.removeItem(playlistOrderKey(user.id));
+        }
+        return;
+      }
+      const localPl = localStorage.getItem('sofar_playlists');
+      const list = localPl ? JSON.parse(localPl) : [];
+      const index = new Map(orderedIds.map((id, i) => [String(id), i]));
+      const reordered = [...list].sort(
+        (a, b) => (index.get(String(a.id)) ?? Infinity) - (index.get(String(b.id)) ?? Infinity),
+      );
+      localStorage.setItem('sofar_playlists', JSON.stringify(reordered));
+    },
+    onMutate: async (orderedIds) => {
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData(queryKey);
+      if (Array.isArray(previous)) {
+        const byId = new Map(previous.map((pl) => [String(pl.id), pl]));
+        const next = orderedIds
+          .map((id, index) => {
+            const pl = byId.get(String(id));
+            return pl ? { ...pl, sort_order: index } : null;
+          })
+          .filter(Boolean);
+        // 목록에 없는 id가 섞였으면 원래 목록을 유지한다
+        if (next.length === previous.length) queryClient.setQueryData(queryKey, next);
+      }
+      return { previous };
+    },
+    onError: (_error, _ids, context) => {
+      if (context?.previous) queryClient.setQueryData(queryKey, context.previous);
     },
   });
 }
