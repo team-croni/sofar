@@ -1002,6 +1002,11 @@ export class ListeningService {
         ...pl,
         id: String(pl.id),
         kind: 'curated' as const,
+        // 홈 '추천' 탭에 들어갈 sofar 플레이리스트: 추천 분류, '추천 탭에도 노출', 외부 피드
+        recommendTab:
+          pl.category === 'recommend' ||
+          pl.showInRecommend === true ||
+          pl.source === 'curation_feed',
         tracks: pl.tracks as unknown as CandidateTrack[],
       }));
   }

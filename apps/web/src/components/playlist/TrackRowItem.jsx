@@ -7,9 +7,10 @@ import TrackTitleMarquee from './TrackTitleMarquee';
 import { formatDuration } from '../../utils/durationCache';
 import { useTrackDuration } from '../../hooks/useTrackDuration';
 import { useAudio } from '../../contexts/AudioContext';
-import { isMatchTrack, formatArtistName } from '../../utils/trackUtils';
+import { isMatchTrack } from '../../utils/trackUtils';
 import { handleTrackDragStart } from '../../utils/dragUtils';
 import './TrackRowItem.css';
+import ArtistLinks from '../ui/ArtistLinks';
 
 export default function TrackRowItem({ 
   track, 
@@ -95,7 +96,7 @@ export default function TrackRowItem({
               </span>
             )}
           </div>
-          <p className="track-meta-artist">{formatArtistName(track.custom_artist || track.artist)}</p>
+          <p className="track-meta-artist"><ArtistLinks artist={track.custom_artist || track.artist} /></p>
         </div>
       </div>
       

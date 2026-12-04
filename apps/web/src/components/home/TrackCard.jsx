@@ -6,6 +6,7 @@ import { handleCoverKeyDown, mediaCardKebabTrigger, MediaCardActions } from '../
 import { formatArtistName } from '../../utils/trackUtils';
 import { handleTrackDragStart } from '../../utils/dragUtils';
 import './TrackCard.css';
+import ArtistLinks from '../ui/ArtistLinks';
 
 function TrackCover({ track, isPlaying }) {
   const artwork = track.artwork
@@ -81,7 +82,7 @@ export default function TrackCard({
             />
           </MediaCardActions>
         </div>
-        <span className="track-card__artist" title={artist}>{artist}</span>
+        <span className="track-card__artist" title={artist}><ArtistLinks artist={track.custom_artist} /></span>
         {reason && <span className="media-card__reason track-card__reason">{reason}</span>}
       </div>
     </article>

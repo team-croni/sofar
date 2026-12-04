@@ -3,7 +3,7 @@
 
 CREATE TABLE IF NOT EXISTS public.curated_playlists (
   id TEXT PRIMARY KEY,
-  category TEXT NOT NULL CHECK (category IN ('theme', 'genre')),
+  category TEXT NOT NULL CHECK (category IN ('theme', 'genre', 'recommend')),
   category_label TEXT NOT NULL DEFAULT 'sofar 큐레이션',
   title TEXT NOT NULL,
   subtitle TEXT NOT NULL DEFAULT '',
@@ -46,6 +46,15 @@ ALTER TABLE public.curated_playlists
     OR (season_start ~ '^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
         AND season_end ~ '^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
   );
+
+-- 2026-12-04: 홈 플레이리스트 '추천' 탭에 보낼 sofar 플레이리스트
+--   category = 'recommend' : 추천 탭에만 보입니다 (장르·테마 탭에는 나오지 않음)
+--   show_in_recommend      : 장르·테마 플레이리스트를 추천 탭에도 함께 보여 줍니다
+-- 여러 번 실행해도 결과는 같습니다. API는 이 열이 없어도 동작합니다 (추천 탭 노출 기능만 꺼진 상태).
+ALTER TABLE public.curated_playlists DROP CONSTRAINT IF EXISTS curated_playlists_category_check;
+ALTER TABLE public.curated_playlists
+  ADD CONSTRAINT curated_playlists_category_check CHECK (category IN ('theme', 'genre', 'recommend'));
+ALTER TABLE public.curated_playlists ADD COLUMN IF NOT EXISTS show_in_recommend BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- API 서버의 service role만 읽기 때문에 공개 클라이언트에는 권한을 주지 않습니다.
 ALTER TABLE public.curated_playlists ENABLE ROW LEVEL SECURITY;

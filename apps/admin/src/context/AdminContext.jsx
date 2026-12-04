@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import { isInRecommendTab } from '../components/playlist-editor/editorUtils';
 
 const AdminContext = createContext(null);
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
@@ -522,6 +523,7 @@ export function AdminProvider({ children }) {
     all: visible.length,
     theme: visible.filter((p) => p.category === 'theme').length,
     genre: visible.filter((p) => p.category === 'genre').length,
+    recommend: visible.filter(isInRecommendTab).length,
     feed: visible.filter((p) => p.source === 'curation_feed').length,
     feed_pending: visible.filter((p) => p.source === 'curation_feed' && !p.is_active).length,
     user_shared: userPlaylists.length,

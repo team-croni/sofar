@@ -71,6 +71,8 @@ export interface CandidatePlaylist {
   kind: 'curated' | 'shared';
   /** 'admin' | 'curation_feed' 등 큐레이션 출처 */
   source?: string | null;
+  /** sofar 플레이리스트 중 홈 '추천' 탭에 들어가는 것 (추천 분류 · '추천 탭에도 노출' · 외부 피드) */
+  recommendTab?: boolean;
   title: string;
   /** 계절·기념일 큐레이션의 노출 기간. 기간 밖 플레이리스트는 서비스가 미리 뺀다 */
   season?: SeasonWindow | null;
@@ -831,7 +833,9 @@ export function recommend(input: EngineInput): EngineOutput {
       score: 0,
       reason: recentlyLiked
         ? '요즘 좋아요를 받는 플레이리스트'
-        : '새로 공유된 플레이리스트',
+        : pl.kind === 'curated'
+          ? '새로 추가된 큐레이션'
+          : '새로 공유된 플레이리스트',
     });
     pickedPlIds.add(pl.id);
   }
@@ -914,6 +918,8 @@ const MAX_TRACK_SHELVES = 5;
 const LISTENER_TOP = 8;
 const LISTENER_FRESH = 4;
 const LISTENER_MAX = 16;
+/** 공유·외부 피드 플레이리스트가 이보다 적으면 sofar 플레이리스트(장르·테마)를 취향순으로 채운다. 웹은 12개 미만이면 장르 탭을 먼저 연다 (MIN_RECOMMENDED_DEFAULT) */
+const LISTENER_FILL_MIN = 12;
 
 interface ShelfContext {
   coldStart: boolean;
@@ -937,7 +943,8 @@ interface ShelfContext {
 
 const isRecommendTabPlaylist = (pl: CandidatePlaylist) =>
   pl.kind === 'shared' ||
-  (pl.kind === 'curated' && pl.source === 'curation_feed');
+  (pl.kind === 'curated' &&
+    (pl.recommendTab === true || pl.source === 'curation_feed'));
 
 /**
  * 홈에 보여 줄 목록(선반)을 나눈다. 앞에 올수록 클릭으로 이어질 가능성이 큰 목록이다.
@@ -947,8 +954,9 @@ const isRecommendTabPlaylist = (pl: CandidatePlaylist) =>
  *           → 취향 저격 믹스 → 지금 인기(안 들어 본 곡) → 두 번째 아티스트 → 두 번째 기준 곡
  *   감상 기록이 없으면: 계절·기념일 → 지금 인기
  * 플레이리스트 목록('listeners', 홈 플레이리스트 섹션의 '추천' 탭):
- *   사용자가 공유한 플레이리스트와 외부 피드 큐레이션(curation_feed). 취향순 앞 8개 → 새로 공유/추가된 것 4개 → 나머지 취향순
- *   (그 외 sofar가 직접 만든 플레이리스트는 장르·테마 탭에 있으므로 넣지 않는다)
+ *   사용자가 공유한 플레이리스트와, sofar 플레이리스트 중 추천 분류·'추천 탭에도 노출'·외부 피드 큐레이션(curation_feed). 취향순 앞 8개 → 새로 공유/추가된 것 4개 → 나머지 취향순
+ *   (sofar가 직접 만든 플레이리스트는 장르·테마 탭에 있으므로 보통은 넣지 않는다.
+ *   단, 위 플레이리스트가 LISTENER_FILL_MIN개보다 적으면 취향순으로 뒤에 채운다)
  *
  * 앞 목록에 나온 곡은 뒤 목록에 다시 넣지 않는다. 너무 짧은 목록은 만들지 않는다.
  * 목록에만 쓰인 곡·플레이리스트는 shelfItems로 따로 돌려준다 (items는 그대로 둔다).
@@ -1176,15 +1184,29 @@ function buildShelves(ctx: ShelfContext): {
     const scored = ctx.scoredPlaylists.filter((s) =>
       isRecommendTabPlaylist(s.pl),
     );
+    const pool = [
+      ...scored.slice(0, LISTENER_TOP),
+      ...freshPool.slice(0, LISTENER_FRESH),
+      ...scored.slice(LISTENER_TOP),
+      ...freshPool.slice(LISTENER_FRESH),
+    ];
+    // 공유된 플레이리스트가 아직 적으면 목록이 비어 보이지 않도록 sofar 플레이리스트를 취향순으로 뒤에 채운다
+    const listenerCount = new Set(pool.map((s) => s.pl.id)).size;
+    const fill =
+      listenerCount < LISTENER_FILL_MIN
+        ? ctx.scoredPlaylists
+            .filter(
+              (s) =>
+                !isRecommendTabPlaylist(s.pl) &&
+                !s.pl.season &&
+                !usedPlaylists.has(s.pl.id),
+            )
+            .slice(0, LISTENER_FILL_MIN - listenerCount)
+        : [];
     return playlistShelf(
       'listeners',
       '추천 플레이리스트',
-      [
-        ...scored.slice(0, LISTENER_TOP),
-        ...freshPool.slice(0, LISTENER_FRESH),
-        ...scored.slice(LISTENER_TOP),
-        ...freshPool.slice(LISTENER_FRESH),
-      ],
+      [...pool, ...fill],
       LISTENER_MAX,
     );
   };

@@ -25,8 +25,13 @@ export interface ChartTrack {
 
 export interface CategoryPlaylist {
   id: string;
-  /** 예전 'situation'(상황) 행은 읽을 때 'theme'으로 바꾼다 */
-  category: 'genre' | 'theme';
+  /**
+   * 'recommend'는 홈 플레이리스트 '추천' 탭에만 보이는 플레이리스트.
+   * 예전 'situation'(상황) 행은 읽을 때 'theme'으로 바꾼다
+   */
+  category: 'genre' | 'theme' | 'recommend';
+  /** 장르·테마 플레이리스트를 홈 '추천' 탭에도 함께 보여 줄지 */
+  showInRecommend?: boolean;
   categoryLabel: string;
   title: string;
   subtitle: string;
@@ -357,6 +362,7 @@ export class ChartService implements OnModuleInit {
       'now_playing_theme',
       'season_start',
       'season_end',
+      'show_in_recommend',
       'source',
       'created_at',
     ];
@@ -386,6 +392,11 @@ export class ChartService implements OnModuleInit {
       );
       return null;
     }
+  }
+
+  /** 저장된 분류: 장르·추천이 아니면 테마 (예전 '상황' 포함) */
+  static categoryOf(value: unknown): CategoryPlaylist['category'] {
+    return value === 'genre' || value === 'recommend' ? value : 'theme';
   }
 
   /** 행의 Now Playing 테마 (객체일 때만) */
@@ -419,7 +430,8 @@ export class ChartService implements OnModuleInit {
           : [];
         return {
           id: String(row.id),
-          category: row.category === 'genre' ? 'genre' : 'theme',
+          category: ChartService.categoryOf(row.category),
+          showInRecommend: row.show_in_recommend === true,
           categoryLabel: String(row.category_label || 'sofar'),
           title: String(row.title || ''),
           subtitle: String(row.subtitle || ''),

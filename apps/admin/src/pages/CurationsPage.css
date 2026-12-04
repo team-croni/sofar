@@ -108,6 +108,15 @@
   text-transform: uppercase;
   letter-spacing: 0.03em;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  /* 머리글 칸 내용 높이를 체크박스(20px)와 같게 고정한다.
+     글자만 있는 머리글과 '모두 선택' 체크박스가 있는 머리글의 높이가 같아 탭을 바꿔도 표가 흔들리지 않는다 */
+  line-height: 20px;
+  vertical-align: middle;
+}
+
+/* 머리글 체크박스: 글자 줄(baseline)에 얹히면 줄 높이가 커지므로 블록으로 둔다 */
+.admin-table th .sofar-checkbox-wrapper {
+  display: flex;
 }
 
 .admin-table td {

@@ -92,7 +92,7 @@
 .media-card__title {
   flex: 1;
   min-width: 0;
-  font-size: 0.85rem;
+  font-size: var(--list-item-title-size, 0.8125rem);
   line-height: 1.35;
   color: var(--text-primary, #fff);
   white-space: nowrap;

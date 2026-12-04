@@ -109,6 +109,11 @@ export default function AdminSidebar({
       count: displayCounts.genre,
     },
     {
+      id: 'recommend',
+      label: '추천 탭 큐레이션',
+      count: displayCounts.recommend,
+    },
+    {
       id: 'feed',
       label: '외부 피드 큐레이션',
       count: displayCounts.feed,

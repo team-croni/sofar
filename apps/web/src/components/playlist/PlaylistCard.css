@@ -185,13 +185,12 @@
   box-shadow: none;
 }
 
-/* sofar 로고는 동그라미 없이 로고만, 아바타(16px)와 크기가 맞도록 사방 2px 여백 */
 .playlist-author__logo {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   box-sizing: border-box;
   flex-shrink: 0;
 }

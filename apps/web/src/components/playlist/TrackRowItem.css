@@ -45,7 +45,7 @@
 }
 
 .track-meta-title {
-  font-size: 0.875rem;
+  font-size: var(--list-item-title-size, 0.8125rem);
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;

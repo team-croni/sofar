@@ -9,6 +9,7 @@ import { useAdmin } from '../context/AdminContext';
 import { useToast } from '../context/ToastContext';
 import './CurationsPage.css';
 import PageLoading from '../components/PageLoading';
+import { CATEGORY_LABELS, isInRecommendTab } from '../components/playlist-editor/editorUtils';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 const WEB_URL = import.meta.env.VITE_WEB_URL || 'http://localhost:5173';
@@ -341,6 +342,8 @@ export default function CurationsPage() {
   const filteredPlaylists = playlists.filter((item) => {
     if (activeTab === 'all') return true;
     if (activeTab === 'feed') return item.source === 'curation_feed';
+    // 추천: 앱 홈 '추천' 탭에 보이는 것 (추천 분류 + 추천 탭에도 노출 + 외부 피드)
+    if (activeTab === 'recommend') return isInRecommendTab(item);
     return item.category === activeTab;
   });
 
@@ -354,6 +357,7 @@ export default function CurationsPage() {
     switch (tab) {
       case 'theme': return '테마별 큐레이션';
       case 'genre': return '장르별 큐레이션';
+      case 'recommend': return '추천 탭 큐레이션';
       case 'user_shared': return '공유 플레이리스트';
       case 'feed': return '외부 피드 큐레이션';
       default: return '전체 큐레이션';
@@ -393,6 +397,16 @@ export default function CurationsPage() {
                 <span>장르</span>
                 <span className="admin-tab-badge">
                   {visiblePlaylists.filter((p) => p.category === 'genre').length}
+                </span>
+              </button>
+              <button
+                className={`admin-tab-btn ${activeTab === 'recommend' ? 'active' : ''}`}
+                onClick={() => handleTabChange('recommend')}
+                title="앱 홈 플레이리스트 '추천' 탭에 보이는 플레이리스트 (추천 분류, 추천 탭에도 노출, 외부 피드)"
+              >
+                <span>추천</span>
+                <span className="admin-tab-badge">
+                  {visiblePlaylists.filter(isInRecommendTab).length}
                 </span>
               </button>
               {/* 위는 카테고리별, 아래는 들어온 경로별 묶음 */}
@@ -714,7 +728,9 @@ export default function CurationsPage() {
                             </Badge>
                           ) : (
                             <Badge variant="secondary">
-                              {item.category === 'genre' ? '장르' : '테마'}
+                              {CATEGORY_LABELS[item.category] || '테마'}
+                              {/* 장르·테마인데 추천 탭에도 보이는 것 */}
+                              {item.category !== 'recommend' && item.show_in_recommend ? ' · 추천' : ''}
                               {/* 계절·기념일 플레이리스트는 노출 기간을 함께 보여 준다 */}
                               {item.season_start && item.season_end
                                 ? ` · ${item.season_start}~${item.season_end}`

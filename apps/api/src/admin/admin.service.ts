@@ -25,14 +25,20 @@ export class CuratedTrackDto {
   searchQuery?: string;
 }
 
-/** 상황 분류는 테마로 합쳤다. 장르가 아니면 모두 테마로 저장한다 (예전 'situation' 요청 포함) */
-function normalizeCategory(category?: string): 'theme' | 'genre' {
-  return category === 'genre' ? 'genre' : 'theme';
+/**
+ * 분류: 장르, 테마, 추천('추천' 탭에만 보임).
+ * 상황 분류는 테마로 합쳤다. 그 밖의 값은 모두 테마로 저장한다 (예전 'situation' 요청 포함)
+ */
+type CuratedCategory = 'theme' | 'genre' | 'recommend';
+function normalizeCategory(category?: string): CuratedCategory {
+  return category === 'genre' || category === 'recommend' ? category : 'theme';
 }
 
 export class CuratedPlaylistDto {
   id?: string;
-  category: 'theme' | 'genre';
+  category: CuratedCategory;
+  /** 장르·테마 플레이리스트를 홈 '추천' 탭에도 보여 줄지 (분류가 추천이면 의미 없음) */
+  show_in_recommend?: boolean;
   category_label?: string;
   title: string;
   subtitle?: string;
@@ -246,6 +252,10 @@ export class AdminService {
     // 기본 테마면 열을 보내지 않는다 (마이그레이션 전 DB에서도 만들 수 있게)
     const theme = sanitizeNowPlayingTheme(data.now_playing_theme);
     if (theme) (body as Record<string, unknown>).now_playing_theme = theme;
+    // '추천 탭에도 노출'도 켰을 때만 보낸다 (열을 추가하기 전 DB에서도 만들 수 있게)
+    if (data.show_in_recommend && category !== 'recommend') {
+      (body as Record<string, unknown>).show_in_recommend = true;
+    }
     // 노출 기간도 정했을 때만 보낸다 (기간 열을 추가하기 전 DB에서도 만들 수 있게)
     const season = seasonOf(data.season_start, data.season_end);
     if (season) {
@@ -303,6 +313,10 @@ export class AdminService {
 
     if (data.category !== undefined)
       body.category = normalizeCategory(data.category);
+    // 분류가 추천이면 이미 추천 탭에만 보이므로 끈다
+    if (data.show_in_recommend !== undefined)
+      body.show_in_recommend =
+        data.show_in_recommend === true && body.category !== 'recommend';
     // 노출 기간: 둘 다 맞는 형식이면 저장, 하나라도 비었거나 틀리면 기간을 지운다 (항상 노출)
     if (data.season_start !== undefined || data.season_end !== undefined) {
       const season = seasonOf(data.season_start, data.season_end);

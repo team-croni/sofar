@@ -43,10 +43,14 @@ export function PlaylistEditorProvider({ children }) {
     is_active: true,
     tracks: [],
     now_playing_theme: normalizeTheme(null),
+    // 장르·테마 플레이리스트를 앱 홈 '추천' 탭에도 보여 줄지
+    show_in_recommend: false,
     // 계절·기념일 노출 기간 (매년 반복, MM-DD). 비우면 항상 노출
     season_start: '',
     season_end: '',
   });
+  // 불러온 플레이리스트에 '추천 탭에도 노출'이 켜져 있었는지 (껐을 때 저장해서 지우기 위함)
+  const [hadSavedRecommend, setHadSavedRecommend] = useState(false);
   // 불러온 플레이리스트에 노출 기간이 있었는지 (비웠을 때 저장해서 지우기 위함)
   const [hadSavedSeason, setHadSavedSeason] = useState(false);
   // 불러온 플레이리스트에 테마가 있었는지 (기본으로 되돌린 경우에도 저장해서 지우기 위함)
@@ -146,9 +150,11 @@ export function PlaylistEditorProvider({ children }) {
         is_active: data.is_active !== undefined ? data.is_active : (data.is_public !== undefined ? data.is_public : true),
         tracks: normalizedTracks,
         now_playing_theme: normalizeTheme(data.now_playing_theme),
+        show_in_recommend: data.show_in_recommend === true,
         season_start: data.season_start || '',
         season_end: data.season_end || '',
       });
+      setHadSavedRecommend(data.show_in_recommend === true);
       setHadSavedSeason(Boolean(data.season_start || data.season_end));
       setHadSavedTheme(Boolean(data.now_playing_theme && typeof data.now_playing_theme === 'object'));
     }
@@ -1043,6 +1049,13 @@ export function PlaylistEditorProvider({ children }) {
         ? { season_start: seasonStart || null, season_end: seasonEnd || null }
         : {};
 
+      // 추천 탭에도 노출: 켰거나 원래 켜져 있던 것을 끌 때만 보낸다 (열이 없는 DB에서도 저장되게)
+      // 분류가 '추천'이면 이미 추천 탭에만 보이므로 끈다
+      const recommendOn = formData.category !== 'recommend' && formData.show_in_recommend === true;
+      const recommendPatch = !isUserType && (recommendOn || hadSavedRecommend)
+        ? { show_in_recommend: recommendOn }
+        : {};
+
       const payload = isUserType
         ? { title: formData.title, cover_url: formData.cover, is_public: formData.is_active, tracks: validTracks, ...themePatch }
         : {
@@ -1057,6 +1070,7 @@ export function PlaylistEditorProvider({ children }) {
             tracks: validTracks,
             ...themePatch,
             ...seasonPatch,
+            ...recommendPatch,
           };
 
       const res = await fetch(url, {
