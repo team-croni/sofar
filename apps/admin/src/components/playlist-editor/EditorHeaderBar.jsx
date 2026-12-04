@@ -1,4 +1,5 @@
 import React from 'react';
+import { PlaylistCoverImage } from '@sofar/ui';
 import { Eye, EyeOff, Lock, Radio, Save } from 'lucide-react';
 import { Button } from '../ui';
 import { usePlaylistEditor } from './PlaylistEditorContext';
@@ -28,7 +29,7 @@ export default function EditorHeaderBar() {
       <div className="ple-identity">
         <div className="ple-identity-cover">
           {formData.cover ? (
-            <img src={formData.cover} alt="" onError={(e) => { e.target.style.visibility = 'hidden'; }} />
+            <PlaylistCoverImage url={formData.cover} onError={(e) => { e.target.style.visibility = 'hidden'; }} />
           ) : (
             <AutoMosaicCover tracks={formData.tracks} iconSize={11} />
           )}

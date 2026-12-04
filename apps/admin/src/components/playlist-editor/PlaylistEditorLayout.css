@@ -512,6 +512,27 @@
   }
 }
 
+/* 커버 탭: "PLAYLIST" 문구 고르기 */
+.ple-cover-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+  max-width: 460px;
+}
+
+.ple-cover-label-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.ple-cover-label-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
 /* 고른 커버가 없을 때의 자동 커버: 앱 플레이리스트 카드와 같은 앞 4곡 2x2 */
 .ple-mosaic {
   display: grid;

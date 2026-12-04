@@ -1,0 +1,97 @@
+import React from 'react';
+import { COVER_LABEL_STYLES, COVER_LABEL_TONES, parseCoverUrl } from './coverLabel.js';
+import './CoverLabel.css';
+
+/** 커버 위에 얹는 "PLAYLIST" 문구. 커버 크기에 맞춰 글자 크기가 함께 바뀐다 */
+export function CoverLabel({ label }) {
+  if (!label) return null;
+  const style = COVER_LABEL_STYLES.find((s) => s.value === label.style);
+  if (!style) return null;
+  return (
+    <div className={`cover-label cover-label--${style.value} cover-label--${label.tone || 'light'}`} aria-hidden="true">
+      <span className="cover-label__text">{style.text}</span>
+    </div>
+  );
+}
+
+/**
+ * 커스텀 커버 이미지 + (있으면) 문구.
+ * cover_url에 담긴 문구 설정을 읽어서 함께 그린다.
+ */
+export default function PlaylistCoverImage({ url, alt = '', className, onError, draggable = false }) {
+  const { src, label } = parseCoverUrl(url);
+  return (
+    <div className="cover-label-host">
+      <img key={src} src={src} alt={alt} className={className} draggable={draggable} onError={onError} />
+      <CoverLabel label={label} />
+    </div>
+  );
+}
+
+/**
+ * 문구 모양(없음 + 4가지)과 색(밝게/어둡게) 고르기. 웹 앱 편집 모달과 관리자 편집 화면이 함께 쓴다.
+ * - imageSrc: 해시를 뗀 커버 이미지 주소. 없으면 고를 수 없게 막는다
+ * - value: { style, tone } | null
+ */
+export function CoverLabelPicker({ imageSrc, value, onChange, disabled = false }) {
+  const src = (imageSrc || '').trim();
+  const locked = disabled || !src;
+  const tone = value?.tone || 'light';
+
+  return (
+    <div className="cover-label-picker-wrap">
+      <div className="cover-label-picker" role="radiogroup" aria-label="커버 문구 모양">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={!value}
+          className={`cover-label-option is-none ${!value ? 'active' : ''}`}
+          disabled={locked}
+          onClick={() => onChange(null)}
+        >
+          <span className="cover-label-option__thumb">없음</span>
+        </button>
+        {COVER_LABEL_STYLES.map((style) => {
+          const active = value?.style === style.value;
+          return (
+            <button
+              key={style.value}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              aria-label={style.label}
+              title={style.label}
+              className={`cover-label-option ${active ? 'active' : ''}`}
+              disabled={locked}
+              onClick={() => onChange({ style: style.value, tone })}
+            >
+              <span className="cover-label-option__thumb">
+                {src && <img src={src} alt="" draggable={false} />}
+                <span className="cover-label-host">
+                  <CoverLabel label={{ style: style.value, tone }} />
+                </span>
+              </span>
+              <span className="cover-label-option__name">{style.label}</span>
+            </button>
+          );
+        })}
+      </div>
+      {value && !locked && (
+        <div className="cover-label-tones" role="radiogroup" aria-label="문구 색">
+          {COVER_LABEL_TONES.map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              role="radio"
+              aria-checked={tone === t.value}
+              className={`cover-label-tone ${tone === t.value ? 'active' : ''}`}
+              onClick={() => onChange({ ...value, tone: t.value })}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

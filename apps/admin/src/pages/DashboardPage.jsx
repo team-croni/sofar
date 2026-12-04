@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { coverImageSrc } from '@sofar/ui';
 import { useNavigate } from 'react-router-dom';
 import { Button, Modal, KpiCard, YoutubeIcon } from '../components/ui';
 import {
@@ -964,7 +965,7 @@ export default function DashboardPage() {
                         >
                           <div className="activity-left">
                             {item.cover || item.cover_url ? (
-                              <img src={item.cover || item.cover_url} alt={item.title} className="activity-thumb" onError={(e) => { e.target.style.display = 'none'; }} />
+                              <img src={coverImageSrc(item.cover || item.cover_url)} alt={item.title} className="activity-thumb" onError={(e) => { e.target.style.display = 'none'; }} />
                             ) : (
                               <div className="activity-thumb-fallback">
                                 <ListMusic size={18} />

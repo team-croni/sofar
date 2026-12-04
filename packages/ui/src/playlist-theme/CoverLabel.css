@@ -1,0 +1,178 @@
+/* 커버 이미지 + "PLAYLIST" 문구. 글자 크기는 커버 너비(cqw)에 맞춘다 */
+.cover-label-host {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  container-type: inline-size;
+}
+
+.cover-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  pointer-events: none;
+  user-select: none;
+  padding: 8cqw;
+}
+
+.cover-label__text {
+  white-space: pre;
+  line-height: 1;
+}
+
+/* 색: 밝게는 흰 글씨에 옅은 그림자, 어둡게는 먹색 글씨 */
+.cover-label--light { color: rgba(255, 255, 255, 0.94); }
+.cover-label--light .cover-label__text { text-shadow: 0 0.4cqw 3cqw rgba(0, 0, 0, 0.35); }
+.cover-label--dark { color: rgba(20, 18, 16, 0.88); }
+.cover-label--dark .cover-label__text { text-shadow: 0 0.3cqw 2.5cqw rgba(255, 255, 255, 0.25); }
+
+/* 세리프: 왼쪽 아래, 기울인 세리프 */
+.cover-label--serif {
+  align-items: flex-end;
+  justify-content: flex-start;
+}
+.cover-label--serif .cover-label__text {
+  font-family: 'Cormorant Garamond', 'Times New Roman', serif;
+  font-style: italic;
+  font-weight: 400;
+  font-size: 21cqw;
+  letter-spacing: -0.01em;
+}
+
+/* 자간: 위쪽 가운데, 가늘고 넓게 */
+.cover-label--spaced {
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 11cqw;
+}
+.cover-label--spaced .cover-label__text {
+  font-family: 'Outfit', var(--font-sans, sans-serif);
+  font-weight: 300;
+  font-size: 7.5cqw;
+  letter-spacing: 0.55em;
+  /* 마지막 글자 뒤 자간만큼 밀려 보이지 않게 */
+  margin-right: -0.55em;
+}
+
+/* 필기체: 가운데, 살짝 기울여서 */
+.cover-label--script {
+  align-items: center;
+  justify-content: center;
+}
+.cover-label--script .cover-label__text {
+  font-family: 'Pinyon Script', 'Snell Roundhand', cursive;
+  font-weight: 400;
+  font-size: 22cqw;
+  transform: rotate(-7deg);
+  line-height: 1.3;
+}
+
+/* 굵게: 왼쪽 위, 두 줄로 꽉 차게 */
+.cover-label--stack {
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 7cqw;
+}
+.cover-label--stack .cover-label__text {
+  font-family: 'Outfit', var(--font-sans, sans-serif);
+  font-weight: 700;
+  font-size: 23cqw;
+  letter-spacing: -0.04em;
+  line-height: 0.86;
+}
+
+/* ── 편집 모달: 문구 모양 고르기 ── */
+.cover-label-picker {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.cover-label-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.cover-label-option:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.cover-label-option__thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1.5px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.cover-label-option__thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cover-label-option__thumb .cover-label-host {
+  position: absolute;
+  inset: 0;
+}
+
+.cover-label-option:not(:disabled):hover .cover-label-option__thumb {
+  transform: translateY(-1px);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.cover-label-option.active .cover-label-option__thumb {
+  border-color: var(--primary-warm);
+}
+
+.cover-label-option.active {
+  color: var(--text-primary);
+}
+
+.cover-label-option.is-none .cover-label-option__thumb {
+  font-size: 0.75rem;
+}
+
+.cover-label-tones {
+  display: flex;
+  gap: 0.35rem;
+  margin-top: 0.6rem;
+}
+
+.cover-label-tone {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  padding: 0.45rem 0.8rem;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.cover-label-tone:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+}
+
+.cover-label-tone.active {
+  border-color: var(--primary-warm);
+  color: var(--text-primary);
+}
