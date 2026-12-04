@@ -538,7 +538,7 @@ export class CurationFeedService {
         id: `cf-${m.hit.youtube_video_id}`,
         custom_title: m.track.title,
         custom_artist: m.track.artist,
-        artwork: m.track.artworkUrl,
+        artwork: coverFromArtwork(m.track.artworkUrl) || null,
         youtube_video_id: m.hit.youtube_video_id,
         durationSec: m.track.durationSec || m.hit.durationSec || undefined,
         searchQuery: m.track.searchQuery,
