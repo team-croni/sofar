@@ -1,8 +1,9 @@
 import React from 'react';
-import { Eye, EyeOff, ListMusic, Lock, Radio, Save } from 'lucide-react';
+import { Eye, EyeOff, Lock, Radio, Save } from 'lucide-react';
 import { Button } from '../ui';
 import { usePlaylistEditor } from './PlaylistEditorContext';
-import { CATEGORY_LABELS, firstArtworkOf, totalDurationLabel } from './editorUtils';
+import { CATEGORY_LABELS, totalDurationLabel } from './editorUtils';
+import AutoMosaicCover from './AutoMosaicCover';
 
 /** 편집 화면 맨 위: 지금 만드는 플레이리스트 요약(표지·제목·곡 수·공개 상태)과 저장 */
 export default function EditorHeaderBar() {
@@ -15,7 +16,6 @@ export default function EditorHeaderBar() {
       : isNew
         ? '새 큐레이션'
         : '큐레이션 수정';
-  const cover = formData.cover || firstArtworkOf(formData.tracks);
   const duration = totalDurationLabel(formData.tracks);
   const meta = [
     !isUserType && !isSystem && CATEGORY_LABELS[formData.category],
@@ -27,10 +27,10 @@ export default function EditorHeaderBar() {
     <div className="ple-top">
       <div className="ple-identity">
         <div className="ple-identity-cover">
-          {cover ? (
-            <img src={cover} alt="" onError={(e) => { e.target.style.visibility = 'hidden'; }} />
+          {formData.cover ? (
+            <img src={formData.cover} alt="" onError={(e) => { e.target.style.visibility = 'hidden'; }} />
           ) : (
-            <ListMusic size={20} />
+            <AutoMosaicCover tracks={formData.tracks} iconSize={11} />
           )}
         </div>
         <div className="ple-identity-text">
