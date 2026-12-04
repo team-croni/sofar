@@ -241,7 +241,6 @@ export default function RecommendedPlaylistsSection() {
       <div ref={gridRef} key={currentTab} className="playlist-folder-grid" role="tabpanel">
         {isListenerTab ? renderListenerTab() : filteredPlaylists.map((playlist) => (
           <SharedPlaylistCard
-            showAuthor={false}
             key={`${playlist.playlistSource}-${playlist.id}`}
             playlist={playlist}
             isActive={isActive(playlist)}
