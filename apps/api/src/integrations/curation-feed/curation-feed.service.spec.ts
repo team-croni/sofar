@@ -177,6 +177,8 @@ describe('CurationFeedService.receive', () => {
       youtube_video_id: 'vid-q 2',
       searchQuery: 'q 2',
     });
+    // 수집기가 준 100x100 앨범아트는 600x600으로 올려 저장한다
+    expect(row.tracks[0].artwork).toContain('600x600bb');
     // 요청의 autoPublish=false가 우선 → 관리자 승인 대기
     expect(row.is_active).toBe(false);
     expect(row.source).toBe('curation_feed');
