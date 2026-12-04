@@ -1,4 +1,5 @@
 import { AlertCircle, Clock, Edit, Eye, EyeOff, ExternalLink, ListMusic, Music, Radio } from 'lucide-react';
+import { PlaylistCoverImage } from '@sofar/ui';
 import { Button, Modal } from './ui';
 import './PlaylistTracksModal.css';
 
@@ -85,7 +86,9 @@ export default function PlaylistTracksModal({ playlist, onClose, onEdit }) {
         <>
           <header className="ptm-hero">
             {cover ? (
-              <img src={cover} alt="" className="ptm-cover" onError={(e) => { e.target.style.visibility = 'hidden'; }} />
+              <div className="ptm-cover ptm-cover--image">
+                <PlaylistCoverImage url={cover} onError={(e) => { e.target.style.visibility = 'hidden'; }} />
+              </div>
             ) : (
               <div className="ptm-cover">
                 <ListMusic size={24} />

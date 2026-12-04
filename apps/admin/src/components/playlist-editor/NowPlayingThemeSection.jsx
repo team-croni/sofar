@@ -1,4 +1,5 @@
 import React from 'react';
+import { coverImageSrc } from '@sofar/ui';
 import { RotateCcw } from 'lucide-react';
 import {
   NowPlayingThemeControls,
@@ -20,7 +21,7 @@ export default function NowPlayingThemeSection() {
   const { formData, handleChange, isReadonly } = usePlaylistEditor();
   const theme = formData.now_playing_theme || normalizeTheme(null);
   const firstTrack = (formData.tracks || [])[0];
-  const coverUrl = formData.cover || firstArtworkOf(formData.tracks);
+  const coverUrl = coverImageSrc(formData.cover) || firstArtworkOf(formData.tracks);
 
   const effectLabel = THEME_EFFECTS.find((e) => e.value === theme.effect)?.label || '없음';
   const intensityLabel = THEME_INTENSITIES.find((i) => i.value === theme.intensity)?.label || '';

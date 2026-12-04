@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { coverImageSrc } from '@sofar/ui';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Button, Input, Badge, Logo, Checkbox } from '../components/ui';
 import { Plus, Trash2, Edit, ArrowUp, ArrowDown, Eye, EyeOff, Loader2, ListMusic, Lock, Sparkles, Radio, Clock, CheckCircle2 } from 'lucide-react';
@@ -530,7 +531,7 @@ export default function CurationsPage() {
                             >
                               {item.cover || item.cover_url ? (
                                 <img
-                                  src={item.cover || item.cover_url}
+                                  src={coverImageSrc(item.cover || item.cover_url)}
                                   alt={item.title}
                                   className="playlist-cover-img"
                                   onError={(e) => { e.target.style.display = 'none'; }}
@@ -690,7 +691,7 @@ export default function CurationsPage() {
                           >
                             {item.cover || item.cover_url ? (
                               <img
-                                src={item.cover || item.cover_url}
+                                src={coverImageSrc(item.cover || item.cover_url)}
                                 alt={item.title}
                                 className="playlist-cover-img"
                                 onError={(e) => { e.target.style.display = 'none'; }}

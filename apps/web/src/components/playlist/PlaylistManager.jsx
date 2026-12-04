@@ -40,6 +40,7 @@ import {
   useReorderTracksMutation
 } from '../../hooks/useTracks';
 import PlaylistModal from './PlaylistModal';
+import { PlaylistCoverImage, coverImageSrc } from '@sofar/ui';
 import { hasCustomTheme } from '../../utils/nowPlayingTheme';
 import { getStaggerStyle } from '../../utils/animation';
 
@@ -370,7 +371,7 @@ export default function PlaylistManager() {
     const ghostEl = createCustomDragGhost({
       custom_title: playlist.title,
       custom_artist: playlist.is_public ? '공유 중' : '비공개',
-      cover: playlist.cover_url || playlist.cover || tracks[0]?.artwork || tracks[0]?.thumbnail,
+      cover: coverImageSrc(playlist.cover_url || playlist.cover) || tracks[0]?.artwork || tracks[0]?.thumbnail,
       youtube_video_id: tracks[0]?.youtube_video_id,
     }, tracks.length);
     if (ghostEl && e.dataTransfer.setDragImage) {
@@ -1638,7 +1639,7 @@ export default function PlaylistManager() {
     if (customCover) {
       return (
         <div className="folder-tile-cover custom-cover">
-          <img src={customCover} alt={plObj?.title || 'Cover'} className="folder-custom-cover-img" />
+          <PlaylistCoverImage url={customCover} alt={plObj?.title || 'Cover'} className="folder-custom-cover-img" />
         </div>
       );
     }

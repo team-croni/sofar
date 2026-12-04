@@ -1,6 +1,7 @@
 import React from 'react';
 import { Music, ListMusic, Heart } from 'lucide-react';
 import TrackThumbnail from './TrackThumbnail';
+import { PlaylistCoverImage } from '@sofar/ui';
 import Dropdown from '../ui/Dropdown';
 import { handleCoverKeyDown, mediaCardKebabTrigger, MediaCardActions } from '../ui/MediaCard';
 import PlaylistAuthor from '../home/PlaylistAuthor';
@@ -11,7 +12,7 @@ import './PlaylistCard.css';
 export function PlaylistMosaicCover({ playlist }) {
   const cover = playlist?.cover || playlist?.cover_url;
   if (cover) {
-    return <img src={cover} alt="" className="media-card__img" draggable={false} />;
+    return <PlaylistCoverImage url={cover} className="media-card__img" />;
   }
   const tracks = playlist?.tracks || [];
   return (

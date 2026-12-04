@@ -30,4 +30,16 @@ export {
   PLAYLIST_COVER_PRESETS,
   COVER_SEARCH_KEYWORDS,
 } from './playlist-theme/theme.js';
+export {
+  default as PlaylistCoverImage,
+  CoverLabel,
+  CoverLabelPicker,
+} from './playlist-theme/CoverLabel.jsx';
+export {
+  COVER_LABEL_STYLES,
+  COVER_LABEL_TONES,
+  parseCoverUrl,
+  buildCoverUrl,
+  coverImageSrc,
+} from './playlist-theme/coverLabel.js';
 export { PARTICLES_SUSPENDED_CLASS } from './playlist-theme/particleSurfaces.js';

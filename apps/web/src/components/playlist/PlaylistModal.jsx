@@ -7,6 +7,10 @@ import {
   ImageSearchPicker,
   PLAYLIST_COVER_PRESETS,
   COVER_SEARCH_KEYWORDS,
+  PlaylistCoverImage,
+  CoverLabelPicker,
+  parseCoverUrl,
+  buildCoverUrl,
 } from '@sofar/ui';
 import {
   getPlaylistTheme,
@@ -42,6 +46,8 @@ export default function PlaylistModal({
   const isEdit = mode === 'edit';
   const [title, setTitle] = useState('');
   const [coverUrl, setCoverUrl] = useState('');
+  // 커버 위 "PLAYLIST" 문구 ({ style, tone } | null). 저장할 때 cover_url 해시로 합친다
+  const [coverLabel, setCoverLabel] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [theme, setTheme] = useState(() => normalizeTheme(null));
   const [activeTab, setActiveTab] = useState('info');
@@ -50,11 +56,14 @@ export default function PlaylistModal({
     if (isOpen) {
       if (isEdit && initialPlaylist) {
         setTitle(initialPlaylist.title || '');
-        setCoverUrl(initialPlaylist.cover_url || initialPlaylist.cover || '');
+        const parsed = parseCoverUrl(initialPlaylist.cover_url || initialPlaylist.cover || '');
+        setCoverUrl(parsed.src || '');
+        setCoverLabel(parsed.label);
         setTheme(getPlaylistTheme(initialPlaylist));
       } else {
         setTitle('');
         setCoverUrl('');
+        setCoverLabel(null);
         setTheme(normalizeTheme(null));
       }
       setActiveTab('info');
@@ -70,7 +79,7 @@ export default function PlaylistModal({
       setIsSubmitting(true);
       await onSubmit({
         title: title.trim(),
-        cover_url: coverUrl.trim(),
+        cover_url: buildCoverUrl(coverUrl, coverLabel),
         now_playing_theme: normalizeTheme(theme)
       });
       onClose();
@@ -85,9 +94,8 @@ export default function PlaylistModal({
     if (coverUrl.trim()) {
       return (
         <div className="folder-tile-cover custom-cover">
-          <img
-            key={coverUrl}
-            src={coverUrl.trim()}
+          <PlaylistCoverImage
+            url={buildCoverUrl(coverUrl, coverLabel)}
             alt="커버 미리보기"
             className="folder-custom-cover-img"
             onError={(e) => {
@@ -182,7 +190,7 @@ export default function PlaylistModal({
                   </p>
                 </div>
                 {coverUrl.trim() && (
-                  <button type="button" className="pe-reset-btn" onClick={() => setCoverUrl('')}>
+                  <button type="button" className="pe-reset-btn" onClick={() => { setCoverUrl(''); setCoverLabel(null); }}>
                     <RotateCcw size={12} />
                     기본 커버로 되돌리기
                   </button>
@@ -246,6 +254,18 @@ export default function PlaylistModal({
                     aspect="square"
                     emptyLabel="자동"
                   />
+                </section>
+
+                <section className="pe-section">
+                  <div className="pe-section-head">
+                    <span className="pe-section-title">커버 문구</span>
+                    <span className="pe-section-desc">
+                      {coverUrl.trim()
+                        ? '커버 이미지 위에 PLAYLIST 문구를 얹습니다.'
+                        : '커버 이미지를 고르면 문구를 넣을 수 있습니다.'}
+                    </span>
+                  </div>
+                  <CoverLabelPicker imageSrc={coverUrl} value={coverLabel} onChange={setCoverLabel} />
                 </section>
               </>
             ) : (

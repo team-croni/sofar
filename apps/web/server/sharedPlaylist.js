@@ -82,7 +82,7 @@ function decodeEntities(value) {
 
 export function getCoverUrl(playlist) {
   return typeof playlist?.cover_url === 'string' && /^https?:\/\//i.test(playlist.cover_url)
-    ? playlist.cover_url
+    ? playlist.cover_url.split('#')[0]
     : null;
 }
 

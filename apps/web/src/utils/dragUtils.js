@@ -1,5 +1,6 @@
 import { isUsableArtwork, thumbnailCache } from './thumbnailCache';
 import { vinylBackground } from './vinylColor';
+import { coverImageSrc } from '@sofar/ui';
 import sofarLogo from '@sofar/assets/sofar-logo.svg';
 // 드래그 미리보기는 HTML 문자열로 만들므로 LP판 스타일을 직접 불러 둔다
 import '../components/playlist/VinylFallback.css';
@@ -179,7 +180,7 @@ export const handlePlaylistDragStart = (e, playlist) => {
   const ghostEl = createCustomDragGhost({
     custom_title: playlist.title,
     custom_artist: playlist.author || '플레이리스트',
-    cover: playlist.cover || playlist.cover_url || tracks[0]?.artwork,
+    cover: coverImageSrc(playlist.cover || playlist.cover_url) || tracks[0]?.artwork,
     youtube_video_id: tracks[0]?.youtube_video_id,
   }, tracks.length);
   if (ghostEl && e.dataTransfer.setDragImage) {
