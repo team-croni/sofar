@@ -29,6 +29,10 @@
   --overlay-bg: rgba(0, 0, 0, 0.7);
   
   --font-sans: 'Outfit', 'Noto Sans KR', sans-serif;
+  /* 목록 아이템(곡 카드·플레이리스트 카드·순위 행·곡 행) 제목 글자 크기 */
+  --list-item-title-size: 0.8125rem;
+  /* 목록(섹션) 제목 글자 크기: '뜨고 있는 음악', '플레이리스트' 같은 머리글 */
+  --section-title-size: 1.125rem;
   --transition-smooth: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
   --transition-fast: all 0.1s ease;
   --sidebar-width: 360px;
