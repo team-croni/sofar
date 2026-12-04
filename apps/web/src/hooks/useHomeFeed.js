@@ -204,9 +204,11 @@ function mergeCategoryPlaylists(fresh, cached) {
       .filter((p) => p?.tracks?.length > 0)
       .map((p) => [String(p.id), p]),
   );
+  // 같은 플레이리스트가 두 응답(장르 차트·관리자 큐레이션)에 함께 오면 한 번만 쓴다
+  const seen = new Set();
   const merged = (fresh || [])
     .map((p) => (p?.tracks?.length > 0 ? p : cachedById.get(String(p?.id))))
-    .filter(Boolean);
+    .filter((p) => p && !seen.has(String(p.id)) && seen.add(String(p.id)));
   if (merged.length > 0) return merged;
   return Array.from(cachedById.values());
 }
@@ -219,14 +221,14 @@ const HOME_POPULAR_CACHE_KEY = 'sofar_home_popular_feed_cache_v2';
  * 1) sessionStorage 확인 (최근 세션)
  * 2) localStorage 확인 (오랜만에 재방문한 사용자용 Fallback - 7일 이내 데이터)
  */
-function getPersistentCache(key) {
+function getPersistentCacheEntry(key) {
   try {
     // 1. SessionStorage 우선 검사 (30분 이내)
     const sessionRaw = sessionStorage.getItem(key);
     if (sessionRaw) {
       const parsed = JSON.parse(sessionRaw);
       if (parsed && Date.now() - parsed.timestamp < 1000 * 60 * 30) {
-        return parsed.data;
+        return parsed;
       }
     }
 
@@ -235,11 +237,23 @@ function getPersistentCache(key) {
     if (localRaw) {
       const parsed = JSON.parse(localRaw);
       if (parsed && parsed.data && Date.now() - parsed.timestamp < 1000 * 60 * 60 * 24 * 7) {
-        return parsed.data;
+        return parsed;
       }
     }
   } catch (e) {}
   return undefined;
+}
+
+function getPersistentCache(key) {
+  return getPersistentCacheEntry(key)?.data;
+}
+
+/**
+ * 저장해 둔 피드를 언제 받았는지. 이 시각을 react-query에 알려 줘야
+ * 오래된 저장본을 '방금 받은 데이터'로 오해하지 않고 화면에 먼저 보여 준 뒤 새로 받아 온다.
+ */
+function getPersistentCacheTime(key) {
+  return getPersistentCacheEntry(key)?.timestamp;
 }
 
 /**
@@ -261,6 +275,7 @@ export function useHomeFeed() {
   const topFeedQuery = useQuery({
     queryKey: ['home-top-feed'],
     initialData: () => getPersistentCache(HOME_TOP_CACHE_KEY),
+    initialDataUpdatedAt: () => getPersistentCacheTime(HOME_TOP_CACHE_KEY),
     queryFn: async () => {
       const [hotChartData, publicPls, catPlaylists, ytPlaylists] = await Promise.all([
         fetchHotChart(),
@@ -314,6 +329,7 @@ export function useHomeFeed() {
   const popularFeedQuery = useQuery({
     queryKey: ['home-popular-feed'],
     initialData: () => getPersistentCache(HOME_POPULAR_CACHE_KEY),
+    initialDataUpdatedAt: () => getPersistentCacheTime(HOME_POPULAR_CACHE_KEY),
     queryFn: async () => {
       const popularRankingData = await fetchPopularRankings();
       if (popularRankingData && popularRankingData.length > 0) {

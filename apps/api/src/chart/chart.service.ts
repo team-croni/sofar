@@ -2933,9 +2933,8 @@ export class ChartService implements OnModuleInit {
       },
     ];
 
-    // 3단계: DB에 관리자가 등록한 장르 카테고리 플레이리스트도 머지
-    const dbGenrePlaylists = await this.getApprovedPlaylistsByCategory('genre');
-    categoryPlaylists.push(...dbGenrePlaylists);
+    // 관리자가 DB에 등록한 플레이리스트(장르 포함)는 getCuratedYoutubePlaylists가 모두 내려 준다.
+    // 여기서도 합치면 홈 장르 탭에 같은 플레이리스트가 두 번 보이므로 넣지 않는다.
 
     // 스크래핑 실패로 곡이 없는 플레이리스트는 내려보내지 않는다.
     return categoryPlaylists.filter((p) => p.tracks.length > 0);
@@ -3087,48 +3086,6 @@ export class ChartService implements OnModuleInit {
     this.logger.log(
       `[Category Enrich Queue] Worker finished. All genre tracks are now fully resolved & saved to DB.`,
     );
-  }
-
-  /**
-   * 관리자가 DB(curated_playlists)에 등록한 플레이리스트를 카테고리별로 조회한다.
-   */
-  private async getApprovedPlaylistsByCategory(
-    category: string,
-  ): Promise<CategoryPlaylist[]> {
-    const { url, key } = this.getSupabaseConfig();
-    if (!url || !key) return [];
-
-    try {
-      const rows = await this.fetchCuratedRows(
-        `is_active=eq.true&category=eq.${encodeURIComponent(category)}`,
-      );
-      if (!rows) return [];
-      return rows.map((row) => {
-        const tracks = Array.isArray(row.tracks)
-          ? (row.tracks as ChartTrack[])
-          : [];
-        return {
-          id: String(row.id),
-          category: category === 'genre' ? 'genre' : 'theme',
-          categoryLabel: String(row.category_label || 'sofar'),
-          title: String(row.title || ''),
-          subtitle: String(row.subtitle || ''),
-          cover: String(row.cover || ''),
-          tag: String(row.tag || ''),
-          author: String(row.author || 'sofar'),
-          trackCount: tracks.length,
-          tracks,
-          now_playing_theme: ChartService.themeOf(row),
-          source: typeof row.source === 'string' ? row.source : null,
-          createdAt: typeof row.created_at === 'string' ? row.created_at : null,
-        };
-      });
-    } catch (error: any) {
-      this.logger.warn(
-        `[Curation] DB playlist fetch (${category}) error: ${error?.message || error}`,
-      );
-      return [];
-    }
   }
 
   /**
