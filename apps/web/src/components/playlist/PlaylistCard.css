@@ -207,8 +207,10 @@
   overflow: hidden;
 }
 
-/* 좋아요 수: 만든 사람 뒤에 붙고, 이름이 길면 이름 쪽이 먼저 줄어든다 */
+/* 좋아요 수: 만든 사람 뒤에 붙고, 이름이 길면 이름 쪽이 먼저 줄어든다.
+   좋아요 수는 카드보다 늦게 도착하므로, 생길 때 옆에서 살짝 밀려 들어오며 나타난다 */
 .playlist-card__likes {
+  animation: playlistLikesIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -256,4 +258,58 @@
 .playlist-author__suffix {
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+@keyframes playlistLikesIn {
+  from {
+    opacity: 0;
+    transform: translateX(-4px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+html.reduce-motion .playlist-card__likes {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .playlist-card__likes {
+    animation: none;
+  }
+}
+
+/* ── 사이드바 내 플레이리스트 순서 바꾸기 (끌어 놓기) ──
+   끌고 있는 카드는 흐리게, 놓을 자리는 카드 앞/뒤 그리드 간격 가운데에 세로 막대로 보여 준다 */
+.playlist-card.is-reorder-dragging {
+  opacity: 0.35;
+}
+
+.playlist-card.is-reorder-before::before,
+.playlist-card.is-reorder-after::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  border-radius: 1px;
+  background: var(--primary-warm, #d4a373);
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* 그리드 가로 간격(1rem)의 가운데 */
+.playlist-card.is-reorder-before::before {
+  left: calc(-0.5rem - 0.75px);
+}
+
+.playlist-card.is-reorder-after::before {
+  right: calc(-0.5rem - 0.75px);
+}
+
+/* 순서를 바꾸는 동안 카드 속 요소가 끌기 이벤트를 가로채지 않게 한다 */
+.playlist-folder-grid:has(.is-reorder-dragging) .playlist-card * {
+  pointer-events: none;
 }
