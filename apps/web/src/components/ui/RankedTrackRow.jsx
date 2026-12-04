@@ -6,6 +6,7 @@ import TrackActionDropdown from './TrackActionDropdown';
 import { handleTrackDragStart } from '../../utils/dragUtils';
 import { formatArtistName } from '../../utils/trackUtils';
 import './RankedTrackRow.css';
+import ArtistLinks from './ArtistLinks';
 
 /**
  * 순위가 붙은 노래 한 줄 (홈 '실시간 인기 순위', 검색 결과 곡 목록, 내 정보 '최근 좋아요한 곡')
@@ -52,7 +53,7 @@ const RankedTrackRow = React.forwardRef(function RankedTrackRow({
         <TrackTitleMarquee title={title} isActive={isCurrent} />
       </div>
 
-      <span className="ranked-row__artist" title={artist}>{artist}</span>
+      <span className="ranked-row__artist" title={artist}><ArtistLinks artist={track.custom_artist || track.artist || 'Unknown Artist'} /></span>
 
       {hasAlbum ? (
         <span className="ranked-row__album" title={album}>{album}</span>

@@ -7,10 +7,11 @@ import { TrackActionDropdown } from '../ui';
 import { formatDuration } from '../../utils/durationCache';
 import { useTrackDuration } from '../../hooks/useTrackDuration';
 import { useAudio } from '../../contexts/AudioContext';
-import { isMatchTrack, formatArtistName } from '../../utils/trackUtils';
+import { isMatchTrack } from '../../utils/trackUtils';
 // 한 줄 모양(.track-row-item, 드롭 위치 선)은 TrackRowItem과 같이 쓴다
 import './TrackRowItem.css';
 import './QueueRowItem.css';
+import ArtistLinks from '../ui/ArtistLinks';
 
 export default function QueueRowItem({
   track,
@@ -97,7 +98,7 @@ export default function QueueRowItem({
         />
         <div className="track-meta-texts">
           <TrackTitleMarquee title={track.custom_title || track.title} isActive={isCurrent} />
-          <p className="track-meta-artist">{formatArtistName(track.custom_artist || track.artist)}</p>
+          <p className="track-meta-artist"><ArtistLinks artist={track.custom_artist || track.artist} /></p>
         </div>
       </div>
       
