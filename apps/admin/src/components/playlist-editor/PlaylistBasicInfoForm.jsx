@@ -33,6 +33,7 @@ export default function PlaylistBasicInfoForm() {
               options={[
                 { value: 'theme', label: '테마' },
                 { value: 'genre', label: '장르' },
+                { value: 'recommend', label: '추천' },
               ]}
             />
             <Input
@@ -42,6 +43,28 @@ export default function PlaylistBasicInfoForm() {
               onChange={(e) => handleChange('category_label', e.target.value)}
             />
           </div>
+
+          {formData.category === 'recommend' ? (
+            <div className="ple-toggle-card">
+              <span className="ple-toggle-desc">
+                추천 분류는 앱 홈 플레이리스트의 '추천' 탭에만 보입니다. 장르·테마 탭에는 나오지 않습니다.
+              </span>
+            </div>
+          ) : (
+            <div className="ple-toggle-card">
+              <Checkbox
+                id="show_in_recommend_cb"
+                checked={formData.show_in_recommend === true}
+                onChange={(e) => handleChange('show_in_recommend', e.target.checked)}
+                label="추천 탭에도 노출"
+              />
+              <span className="ple-toggle-desc">
+                {formData.show_in_recommend
+                  ? `${formData.category === 'genre' ? '장르' : '테마'} 탭과 함께 앱 홈 '추천' 탭에도 보입니다.`
+                  : `앱 홈 ${formData.category === 'genre' ? '장르' : '테마'} 탭에만 보입니다.`}
+              </span>
+            </div>
+          )}
 
           {formData.category === 'theme' && (
             <div className="ple-field-row">

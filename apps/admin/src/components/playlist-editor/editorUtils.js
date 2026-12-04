@@ -14,4 +14,11 @@ export function totalDurationLabel(tracks = []) {
   return h > 0 ? `${h}시간${m ? ` ${m}분` : ''}` : `${m}분`;
 }
 
-export const CATEGORY_LABELS = { theme: '테마', genre: '장르' };
+export const CATEGORY_LABELS = { theme: '테마', genre: '장르', recommend: '추천' };
+
+/**
+ * 앱 홈 플레이리스트 '추천' 탭에 보이는 sofar 플레이리스트인지.
+ * 추천 분류(추천 탭에만), '추천 탭에도 노출'을 켠 장르·테마, 외부 피드로 받은 것
+ */
+export const isInRecommendTab = (p) =>
+  p?.category === 'recommend' || p?.show_in_recommend === true || p?.source === 'curation_feed';

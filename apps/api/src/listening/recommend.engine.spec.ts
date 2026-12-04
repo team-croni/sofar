@@ -379,7 +379,7 @@ describe('recommend.engine shelves', () => {
     expect(out.shelves.some((s) => s.id.startsWith('artist:'))).toBe(false);
   });
 
-  it('puts only listener-shared playlists and curation_feed playlists in the listeners shelf', () => {
+  it('puts listener-shared and curation_feed playlists first in the listeners shelf, then fills with sofar playlists', () => {
     const feedPl: CandidatePlaylist = {
       id: 'cf:genre:indie',
       kind: 'curated',
@@ -394,9 +394,37 @@ describe('recommend.engine shelves', () => {
     });
     const listeners = out.shelves.find((s) => s.id === 'listeners');
     expect(listeners).toMatchObject({ type: 'playlist' });
-    // 일반 sofar curated와 내 플레이리스트는 빠지고, shared + curation_feed만 들어간다
-    expect(listeners?.itemIds).toEqual(['curated:cf:genre:indie', 'shared:fresh']);
+    // shared + curation_feed가 먼저, 내 플레이리스트는 빠진다
+    expect(listeners?.itemIds.slice(0, 2)).toEqual([
+      'curated:cf:genre:indie',
+      'shared:fresh',
+    ]);
+    expect(listeners?.itemIds).not.toContain('shared:mine');
+    // 12개보다 적으므로 sofar 플레이리스트가 뒤에 채워진다
+    const rest = listeners?.itemIds.slice(2) || [];
+    expect(rest.length).toBeGreaterThan(0);
+    expect(rest.every((id) => id.startsWith('curated:'))).toBe(true);
     expect(out.shelves.filter((s) => s.type === 'playlist')).toHaveLength(1);
+  });
+
+  it('treats admin playlists marked for the recommend tab like shared ones', () => {
+    const pick: CandidatePlaylist = {
+      id: 'sofar-pick',
+      kind: 'curated',
+      source: 'admin',
+      recommendTab: true,
+      title: '추천 전용',
+      tracks: [t('라일락', 'IU'), t('에잇', 'IU')],
+    };
+    const input = shelfInput({ history, similar });
+    const out = recommend({ ...input, playlists: [pick, ...input.playlists] });
+    const listeners = out.shelves.find((s) => s.id === 'listeners');
+    const ids = listeners?.itemIds || [];
+    // 추천 탭용으로 표시한 sofar 플레이리스트는 채우기(맨 뒤)가 아니라 앞쪽 후보에 들어간다
+    expect(ids.indexOf('curated:sofar-pick')).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf('curated:sofar-pick')).toBeLessThan(
+      ids.indexOf('curated:iu-best'),
+    );
   });
 
   it('puts an in-season playlist right after the top artist', () => {
