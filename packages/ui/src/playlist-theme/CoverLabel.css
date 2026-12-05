@@ -43,13 +43,13 @@
 .cover-label--spaced {
   align-items: flex-start;
   justify-content: center;
-  padding-top: 11cqw;
+  padding-top: 22cqw;
 }
 .cover-label--spaced .cover-label__text {
   font-family: 'Outfit', var(--font-sans, sans-serif);
-  font-weight: 300;
-  font-size: 7.5cqw;
-  letter-spacing: 0.55em;
+  font-weight: 400;
+  font-size: 10cqw;
+  letter-spacing: 0.5em;
   /* 마지막 글자 뒤 자간만큼 밀려 보이지 않게 */
   margin-right: -0.55em;
 }
@@ -62,7 +62,7 @@
 .cover-label--script .cover-label__text {
   font-family: 'Pinyon Script', 'Snell Roundhand', cursive;
   font-weight: 400;
-  font-size: 22cqw;
+  font-size: 28cqw;
   transform: rotate(-7deg);
   line-height: 1.3;
 }
