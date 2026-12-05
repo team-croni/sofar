@@ -7,7 +7,7 @@ import { TrackActionDropdown } from '../ui';
 import { formatDuration } from '../../utils/durationCache';
 import { useTrackDuration } from '../../hooks/useTrackDuration';
 import { useAudio } from '../../contexts/AudioContext';
-import { isMatchTrack } from '../../utils/trackUtils';
+import { isMatchTrack, isSameLoadedVideo } from '../../utils/trackUtils';
 // 한 줄 모양(.track-row-item, 드롭 위치 선)은 TrackRowItem과 같이 쓴다
 import './TrackRowItem.css';
 import './QueueRowItem.css';
@@ -32,6 +32,8 @@ export default function QueueRowItem({
   const navigate = useNavigate();
   const { duration: audioDuration, isLoadingTrack } = useAudio();
   const isCurrent = isMatchTrack(track, currentTrack);
+  // 같은 곡이어도 영상이 바뀌었으면(수동 매칭·차단 대체) 이어 재생하지 않고 새 영상을 불러온다
+  const isLoadedVideo = isSameLoadedVideo(track, currentTrack);
   const isPlayingCurrent = isCurrent && (isPlaying || isLoadingTrack);
   const [isDraggable, setIsDraggable] = useState(false);
 
@@ -57,7 +59,7 @@ export default function QueueRowItem({
   ];
 
   const handleRowClick = () => {
-    if (isCurrent) {
+    if (isLoadedVideo) {
       togglePlay();
     } else {
       playTrack(track);
@@ -112,7 +114,7 @@ export default function QueueRowItem({
         <div onClick={(e) => e.stopPropagation()}>
           <TrackActionDropdown
             track={track}
-            onPlay={isCurrent ? togglePlay : () => playTrack(track)}
+            onPlay={isLoadedVideo ? togglePlay : () => playTrack(track)}
             extraOptions={extraOptions}
             align="right"
           />

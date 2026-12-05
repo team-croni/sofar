@@ -269,6 +269,82 @@ export function AudioProvider({ children }) {
     setStorageItem(STORAGE_KEYS.REPEAT_MODE, repeatMode);
   }, [repeatMode]);
 
+  // 5-1. 앱을 다시 열 때 복원한 곡(현재 곡·대기열·재생 목록)의 영상을 서버의 최신 매칭으로 맞춘다.
+  //      관리자가 수동 매칭을 바꿨거나 영상이 외부 재생 차단으로 대체됐으면, 저장돼 있던 예전 영상 대신 새 영상을 쓴다.
+  const hasRefreshedRestoredRef = useRef(false);
+  useEffect(() => {
+    if (hasRefreshedRestoredRef.current) return;
+    hasRefreshedRestoredRef.current = true;
+
+    // 재생 중 자동 대체된 곡은 이미 이 기기에서 확인된 영상이므로 건드리지 않는다
+    const eligible = (t) => t && !t._hasRetriedAlternative && (t.custom_title || t.id);
+    const keyOf = (t) => [t.id ?? '', t.custom_artist || '', t.custom_title || '', t.youtube_video_id || ''].join('|');
+
+    const unique = new Map();
+    [currentTrackRef.current, ...queueRef.current, ...playbackContextRef.current, ...playlistRef.current]
+      .filter(eligible)
+      .forEach((t) => { if (!unique.has(keyOf(t))) unique.set(keyOf(t), t); });
+    const list = Array.from(unique.values()).slice(0, 500);
+    if (list.length === 0) return;
+
+    const backendUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+    fetch(`${backendUrl}/api/chart/resolve-videos`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({
+        tracks: list.map((t) => ({
+          id: t.id,
+          youtube_video_id: t.youtube_video_id,
+          durationSec: t.durationSec,
+          searchQuery: t.searchQuery,
+          custom_title: t.custom_title,
+          custom_artist: t.custom_artist,
+        })),
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        const data = Array.isArray(json?.data) ? json.data : [];
+        const changes = new Map();
+        list.forEach((t, i) => {
+          const vid = data[i]?.youtube_video_id;
+          if (isValidYoutubeVideoId(vid) && vid !== t.youtube_video_id) {
+            changes.set(keyOf(t), { youtube_video_id: vid, durationSec: data[i]?.durationSec || 0 });
+          }
+        });
+        if (changes.size === 0) return;
+
+        const update = (t) => {
+          if (!eligible(t)) return t;
+          const c = changes.get(keyOf(t));
+          return c ? { ...t, youtube_video_id: c.youtube_video_id, durationSec: c.durationSec || t.durationSec } : t;
+        };
+        setQueue((prev) => prev.map(update));
+        setPlaybackContext((prev) => prev.map(update));
+        setPlaylist((prev) => prev.map(update));
+
+        // 현재 곡: 이미 재생을 시작했으면 그대로 두고, 아니면 새 영상을 처음부터 올려 둔다
+        const cur = currentTrackRef.current;
+        const p = playerRef.current;
+        const state = p && typeof p.getPlayerState === 'function' ? p.getPlayerState() : null;
+        const isActive = state === 1 || state === 3; // 재생 중 · 버퍼링
+        if (cur && eligible(cur) && changes.has(keyOf(cur)) && !isActive) {
+          const updated = update(cur);
+          // 플레이어가 아직 준비 전이면 onReady가 저장소의 곡·위치를 읽어 올린다
+          setStorageItem(STORAGE_KEYS.CURRENT_TRACK, updated);
+          setStorageItem(STORAGE_KEYS.CURRENT_TIME, 0);
+          setCurrentTrack(updated);
+          setCurrentTime(0);
+          if (updated.durationSec) setDuration(updated.durationSec);
+          if (p && typeof p.cueVideoById === 'function') {
+            p.cueVideoById({ videoId: updated.youtube_video_id, startSeconds: 0 });
+          }
+        }
+      })
+      .catch((e) => console.warn('Failed to refresh restored track videos:', e));
+  }, []);
+
   // 6. 재생 컨트롤 로직 (playTrack, playNext, playPrevious 등)
   const playTrack = useCallback(async (track, contextList = null) => {
     if (!track) return;
@@ -289,7 +365,7 @@ export function AudioProvider({ children }) {
     if (!hasValidVideoId) {
       try {
         const query = activeTrack.searchQuery || `${activeTrack.custom_artist || ''} ${activeTrack.custom_title || ''}`.trim();
-        const results = await searchYoutube(query, activeTrack.durationSec || 0);
+        const results = await searchYoutube(query, activeTrack.durationSec || 0, [], { playable: true });
         const firstResult = results && results.length > 0 ? results[0] : null;
         const matchedId = firstResult?.youtube_video_id || firstResult?.id;
 
@@ -481,42 +557,55 @@ export function AudioProvider({ children }) {
     const errorCode = event.data;
     const isEmbedBlocked = errorCode === 101 || errorCode === 150;
 
-    // 만약 영상 재생 차단(101, 150) 또는 영상 없음(100)이고 아직 대체 영상을 찾지 않은 경우, 제외 검색 1회 시도
+    // 만약 영상 재생 차단(101, 150) 또는 영상 없음(100)이고 아직 대체 영상을 찾지 않은 경우, 대체 영상 1회 시도
     if (failedTrack && failedTrack.youtube_video_id && !failedTrack._hasRetriedAlternative) {
-      // 1. 임베드 차단 영상(101/150) 또는 오류 영상은 백엔드로 자동 피드백(페널티) 전달
+      const query = (failedTrack.searchQuery || `${failedTrack.custom_artist || ''} ${failedTrack.custom_title || ''}`).trim();
       try {
-        const backendUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-        fetch(`${backendUrl}/api/chart/match-feedback`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            searchQuery: failedTrack.searchQuery || `${failedTrack.custom_artist || ''} ${failedTrack.custom_title || ''}`,
-            youtube_video_id: failedTrack.youtube_video_id,
-            isCorrect: false,
-            custom_title: failedTrack.custom_title,
-            custom_artist: failedTrack.custom_artist,
-            reason: isEmbedBlocked ? 'embed_disabled' : 'player_error',
-          }),
-        }).catch(() => {});
-      } catch (e) {}
+        // 1. 서버에 신고: 서버가 YouTube에서 직접 확인해 막힌 영상이면 차단 목록에 올리고,
+        //    대체 영상을 찾아 저장한다 → 다음부터 이 곡은 처음부터 대체 영상으로 재생된다
+        let alternative = null;
+        try {
+          const backendUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+          const res = await fetch(`${backendUrl}/api/chart/report-unplayable`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: AbortSignal.timeout(10000),
+            body: JSON.stringify({
+              searchQuery: query,
+              youtube_video_id: failedTrack.youtube_video_id,
+              custom_title: failedTrack.custom_title,
+              custom_artist: failedTrack.custom_artist,
+              durationSec: failedTrack.durationSec || 0,
+              errorCode,
+            }),
+          });
+          if (res.ok) {
+            const json = await res.json();
+            if (isValidYoutubeVideoId(json?.alternative?.youtube_video_id)) alternative = json.alternative;
+          }
+        } catch (e) {
+          console.warn('Failed to report unplayable video:', e);
+        }
 
-      try {
-        const query = failedTrack.searchQuery || `${failedTrack.custom_artist || ''} ${failedTrack.custom_title || ''}`.trim();
-        const altResults = await searchYoutube(query, failedTrack.durationSec || 0, [failedTrack.youtube_video_id]);
-        const altFirst = altResults && altResults.length > 0 ? altResults[0] : null;
-        const altId = altFirst?.youtube_video_id || altFirst?.id;
+        // 2. 서버가 대체 영상을 주지 못하면 직접 제외 검색
+        if (!alternative) {
+          const altResults = await searchYoutube(query, failedTrack.durationSec || 0, [failedTrack.youtube_video_id]);
+          const altFirst = altResults && altResults.length > 0 ? altResults[0] : null;
+          const altFirstId = altFirst?.youtube_video_id || altFirst?.id;
+          if (isValidYoutubeVideoId(altFirstId)) {
+            alternative = { youtube_video_id: altFirstId, durationSec: altFirst.durationSec || 0 };
+          }
+        }
+        const altId = alternative?.youtube_video_id;
 
-        if (altFirst && isValidYoutubeVideoId(altId)) {
+        if (alternative && isValidYoutubeVideoId(altId)) {
           console.log(`[Self-Healing] Alternative video found for '${failedTrack.custom_title}':`, altId);
           showToast(isEmbedBlocked ? "외부 재생이 제한된 영상입니다. 대체 음원으로 자동 연결합니다." : "대체 음원으로 자동 연결합니다.");
+          // 곡 정보(제목·가수·앨범 아트)는 그대로 두고 영상만 바꾼다
           const repairedTrack = {
             ...failedTrack,
-            ...altFirst,
-            id: failedTrack.id,
             youtube_video_id: altId,
-            // 트랙의 원래 공식 앨범 아트를 유튜브 썸네일로 덮어쓰지 않도록 보존
-            artwork: failedTrack.artwork || altFirst.artwork,
-            thumbnail: failedTrack.artwork || failedTrack.thumbnail || altFirst.thumbnail,
+            durationSec: failedTrack.durationSec || alternative.durationSec || undefined,
             _hasRetriedAlternative: true,
           };
           setCurrentTrack(repairedTrack);

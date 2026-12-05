@@ -2,6 +2,15 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { SeasonWindow, isInSeason, seasonOf } from './season';
 import * as fs from 'fs';
 import * as path from 'path';
+import {
+  Playability,
+  channelBadgeOf,
+  consensusDuration,
+  isYoutubeVideoId,
+  parsePlayability,
+  scoreAudioCandidate,
+  trackQueryKey,
+} from './youtube-match';
 
 export interface ChartTrack {
   id: string;
@@ -84,7 +93,6 @@ export interface PlayLogEvent {
   youtube_video_id?: string;
 }
 
-// 3D/8D/공간음향 등 원곡을 가공한 변형 오디오 영상 판별 패턴
 /** 서버 측 곡 매칭에서 기대 재생시간과 이만큼(초) 넘게 다르면 다른 버전으로 본다 */
 const FEED_MATCH_MAX_DURATION_DELTA_SEC = 15;
 /** 키 없는 YouTube 검색 한 번의 최대 대기 시간 */
@@ -103,9 +111,6 @@ const FEED_SEARCH_COOLDOWN_MS = 5 * 60_000;
 export class SearchUnavailableError extends Error {}
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
-const SPATIAL_AUDIO_PATTERN =
-  /(\b(3|4|8|9|16|360)\s*d\b|spatial audio|binaural|dolby atmos|use (ear|head)phones|이어폰\s*(을\s*)?(착용|필수|권장|끼고)|입체\s*음향|공간\s*음향)/;
 
 @Injectable()
 export class ChartService implements OnModuleInit {
@@ -160,13 +165,40 @@ export class ChartService implements OnModuleInit {
   private dataDir = path.join(process.cwd(), 'data');
   private reportsFilePath = path.join(this.dataDir, 'mismatch_reports.json');
   private penaltiesFilePath = path.join(this.dataDir, 'match_penalties.json');
+  private blockedFilePath = path.join(this.dataDir, 'blocked_videos.json');
+
+  /**
+   * 외부(임베드) 재생이 막혔거나 없어진 것으로 YouTube에서 직접 확인한 영상.
+   * 검색 결과·저장된 매칭·플레이리스트 응답 어디에도 다시 쓰지 않는다.
+   * 디스크(data/blocked_videos.json)와 Supabase(youtube_blocked_videos)에 영구 저장한다.
+   */
+  private blockedVideoIds = new Set<string>();
+  /** 영상별 재생 가능 여부 확인 결과 캐시 */
+  private playabilityCache = new Map<
+    string,
+    { status: Playability; at: number }
+  >();
+  private readonly PLAYABILITY_OK_TTL_MS = 6 * 60 * 60 * 1000; // 6시간
+  /** 같은 영상에 대한 신고가 동시에 여러 번 와도 확인·대체 검색은 한 번만 한다 */
+  private unplayableReportInflight = new Map<
+    string,
+    Promise<{
+      confirmed: boolean;
+      alternative: { youtube_video_id: string; durationSec: number } | null;
+    }>
+  >();
+  /** 차단 영상이 담긴 플레이리스트 곡의 대체 영상을 하나씩 찾아 두는 대기열 */
+  private alternativeChain: Promise<unknown> = Promise.resolve();
+  private alternativeQueued = new Set<string>();
 
   constructor() {
     this.loadPersistedMismatchData();
+    this.loadBlockedVideosFromDisk();
   }
 
   async onModuleInit() {
     await this.syncMismatchReportsFromSupabase();
+    await this.loadBlockedVideosFromSupabase();
   }
 
   /** Supabase DB에서 song_match_reports를 가져와 인메모리 스토어와 동기화 */
@@ -483,7 +515,11 @@ export class ChartService implements OnModuleInit {
         }[] = await response.json();
         let loadedCount = 0;
         rows.forEach((row) => {
-          if (row.search_query && row.youtube_video_id) {
+          if (
+            row.search_query &&
+            row.youtube_video_id &&
+            !this.blockedVideoIds.has(row.youtube_video_id)
+          ) {
             this.youtubeResolutionStore.set(row.search_query, {
               youtube_video_id: row.youtube_video_id,
               durationSec: row.duration_sec || 0,
@@ -615,282 +651,6 @@ export class ChartService implements OnModuleInit {
     this.logger.log(
       `[PlayLog] Valid stream recorded for "${key}" (Client: ${clientId}, Duration: ${playedSec}s). Active logs: ${this.playLogEvents.length}`,
     );
-  }
-
-  private scoreAudioCandidate(
-    rawTitle: string,
-    rawChannel: string,
-    targetDurationSec = 0,
-    candidateDurationSec = 0,
-    searchQuery = '',
-  ): number {
-    const title = (rawTitle || '').toLowerCase();
-    const channel = (rawChannel || '').toLowerCase();
-    const cleanSearchQuery = (searchQuery || '').toLowerCase();
-
-    let score = 0;
-
-    // 0) 검색 쿼리(곡명/아티스트) 키워드 토큰 매칭 점수 산출
-    if (cleanSearchQuery) {
-      const stopWords = new Set([
-        'official',
-        'audio',
-        'mv',
-        'm/v',
-        'topic',
-        'feat',
-        'ft',
-        'prod',
-        'lyrics',
-        '가사',
-        '음원',
-        'music',
-        'video',
-      ]);
-      const queryTokens = cleanSearchQuery
-        .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
-        .replace(/[\-_/\\#,.\+~]/g, ' ')
-        .split(/\s+/)
-        .map((t) => t.trim())
-        .filter((t) => t.length >= 1 && !stopWords.has(t));
-
-      if (queryTokens.length > 0) {
-        const normalizedTitle = title.replace(/[\-_/\\#,.\+~]/g, ' ');
-        const normalizedChannel = channel.replace(/[\-_/\\#,.\+~]/g, ' ');
-
-        let matchedTitleTokens = 0;
-        let matchedChannelTokens = 0;
-
-        queryTokens.forEach((token) => {
-          if (normalizedTitle.includes(token)) {
-            matchedTitleTokens++;
-          }
-          if (normalizedChannel.includes(token)) {
-            matchedChannelTokens++;
-          }
-        });
-
-        const titleMatchRatio = matchedTitleTokens / queryTokens.length;
-
-        if (titleMatchRatio >= 0.8) {
-          score += 4500; // 검색어 대부분이 제목에 포함됨 (최우선)
-        } else if (titleMatchRatio >= 0.5) {
-          score += 2500;
-        } else if (matchedTitleTokens > 0) {
-          score += matchedTitleTokens * 1000;
-        } else {
-          // 검색어의 어떤 핵심 단어도 제목에 포함되지 않은 경우 대폭 감점 (같은 가수의 다른 곡 Topic 1위 가로채기 방지)
-          score -= 5000;
-        }
-
-        if (matchedChannelTokens > 0) {
-          score += matchedChannelTokens * 800;
-        }
-      }
-    }
-
-    // 1) Topic 및 Official Audio 원곡 음원 가산점 강화 (제목 매칭 점수와 결합)
-    if (
-      channel.endsWith('- topic') ||
-      channel.endsWith(' topic') ||
-      channel === 'topic'
-    )
-      score += 2500;
-    // 3D/8D/공간음향 등 변형 오디오는 'audio'가 들어가도 원곡 음원이 아니므로 가산점 대상에서 제외
-    const isSpatialVariant = SPATIAL_AUDIO_PATTERN.test(title);
-    if (
-      !isSpatialVariant &&
-      (title.includes('official audio') ||
-        /\baudio\b/.test(title) ||
-        title.includes('음원'))
-    )
-      score += 1200;
-    if (title.includes('official mv') || title.includes('official video'))
-      score += 500;
-
-    // 재생길이(Duration) Delta 검증 (±3초 오차 검증)
-    if (targetDurationSec > 0 && candidateDurationSec > 0) {
-      const delta = Math.abs(targetDurationSec - candidateDurationSec);
-      if (delta <= 3) {
-        score += 1500; // 오피셜 음원에 거의 정확히 일치
-      } else if (delta <= 7) {
-        score += 800; // MV 전주/후주 포함 오피셜 음원
-      } else if (delta <= 15) {
-        score += 300;
-      } else if (delta > 45) {
-        score -= 1500; // 라이브/풀앨범/교차편집 가능성 높음
-      }
-    }
-
-    // 3) 방송/프로그램/라이브/커버/기타 비선호 키워드 감점 (대폭 감점하여 원곡 매칭 보장)
-    const penaltyKeywords = [
-      // 방송 / 예능 / 킬링보이스 / 웹콘텐츠
-      '비긴어게인',
-      '비긴어게임',
-      'beginagain',
-      'begin again',
-      '킬링보이스',
-      'killingvoice',
-      'killing voice',
-      '딩고',
-      'dingo',
-      '복면가왕',
-      '스케치북',
-      'sketchbook',
-      '슈가맨',
-      'sugarman',
-      '불후의명곡',
-      '불후의 명곡',
-      '싱어게인',
-      'singagain',
-      '쇼미더머니',
-      'smtm',
-      '슈퍼스타k',
-      '슈스케',
-      '리무진서비스',
-      '더시즌즈',
-      'the seasons',
-      '오날오밤',
-      '아티스트',
-      '드라이브',
-      '미스터트롯',
-      '미스트롯',
-      '사랑의 콜센타',
-      '뽕숭아학당',
-      '국가가 부른다',
-      '바람의 언덕',
-      // 라이브 / 무대 / 행사 / 버스킹
-      'stage',
-      'live',
-      '무대',
-      '직캠',
-      'fancam',
-      'stagemix',
-      '스테이지믹스',
-      '교차편집',
-      '교차 편집',
-      '라이브',
-      'concert',
-      '콘서트',
-      '페스티벌',
-      'festival',
-      'busking',
-      '버스킹',
-      // 다른 버전 / 커버 / 연주 / 노래방 / 자막 / 쇼츠
-      'teaser',
-      '티저',
-      'cover',
-      '커버',
-      'shorts',
-      '방송',
-      '엠카',
-      '뮤직뱅크',
-      '음악중심',
-      '인기가요',
-      'remix',
-      '리믹스',
-      'acoustic',
-      '어쿠스틱',
-      'karaoke',
-      '노래방',
-      'mr',
-      'inst',
-      'instrumental',
-      '반주',
-      'piano',
-      '피아노',
-      'guitar',
-      '기타',
-      'reaction',
-      '리액션',
-      'challenge',
-      '챌린지',
-      'dance practice',
-      '안무영상',
-      '안무 연습',
-      'cheering',
-      '응원법',
-      '1시간',
-      '1hour',
-      'loop',
-      '연속재생',
-    ];
-
-    const hasPenaltyKeyword = penaltyKeywords.some((keyword) => {
-      // 원곡 검색어 자체에 해당 키워드가 포함되어 있지 않은 경우에만 감점
-      if (cleanSearchQuery && cleanSearchQuery.includes(keyword)) return false;
-      return title.includes(keyword) || channel.includes(keyword);
-    });
-
-    if (hasPenaltyKeyword) {
-      score -= 2500;
-    }
-
-    // 4) 변형/파생 버전 키워드 정밀 감점 (acoustic ver, piano ver, speed up, slowed 등)
-    const versionPenaltyKeywords = [
-      'acoustic ver',
-      'acoustic version',
-      '어쿠스틱 버전',
-      'piano ver',
-      'piano version',
-      '피아노 버전',
-      'band ver',
-      'band version',
-      '밴드 버전',
-      'live ver',
-      'live version',
-      '라이브 버전',
-      'orchestra ver',
-      'orchestral ver',
-      '오케스트라 버전',
-      'guitar ver',
-      'guitar version',
-      '기타 버전',
-      'jazz ver',
-      'jazz version',
-      '재즈 버전',
-      'r&b ver',
-      'rnb ver',
-      'slowed',
-      'slowed & reverb',
-      'slowed and reverb',
-      'speed up',
-      'speedup',
-      'sped up',
-      'nightcore',
-      '8d audio',
-      '16d audio',
-      'lofi ver',
-      'lo-fi ver',
-      'lofi version',
-      '1hour ver',
-      '1hour version',
-      'loop ver',
-      '1시간 연속',
-      'inst ver',
-      'instrumental ver',
-      'mr ver',
-      '반주 버전',
-    ];
-
-    const hasVersionPenalty = versionPenaltyKeywords.some((vKey) => {
-      if (cleanSearchQuery && cleanSearchQuery.includes(vKey)) return false;
-      return title.includes(vKey) || channel.includes(vKey);
-    });
-
-    if (hasVersionPenalty) {
-      score -= 2500;
-    }
-
-    // 5) 3D/8D/입체음향/이어폰 착용 권장 영상 감점 (원곡과 길이가 같아 재생길이 검증으로는 걸러지지 않음)
-    if (
-      isSpatialVariant &&
-      !(cleanSearchQuery && SPATIAL_AUDIO_PATTERN.test(cleanSearchQuery))
-    ) {
-      score -= 4000;
-    }
-
-    return score;
   }
 
   // "3:45" 또는 "1:02:30" 형식의 문자열을 초(seconds) 단위로 변환
@@ -1088,8 +848,9 @@ export class ChartService implements OnModuleInit {
 
           try {
             const results = await this.searchYoutubeKeyless(track.searchQuery);
-            if (results && results.length > 0) {
-              const best = results[0];
+            // 외부 재생이 막힌 영상은 저장하지 않도록 상위 후보를 확인해 고른다
+            const best = await this.pickPlayable(results.slice(0, 5));
+            if (best) {
               const dur = best.durationSec || 0;
               track.youtube_video_id = best.youtube_video_id;
               if (dur > 0) track.durationSec = dur;
@@ -2033,7 +1794,7 @@ export class ChartService implements OnModuleInit {
     // 1) 메모리 스토어 확인
     for (const key of keysToTry) {
       const found = this.youtubeResolutionStore.get(key);
-      if (found) {
+      if (found && !this.blockedVideoIds.has(found.youtube_video_id)) {
         return {
           query: key,
           youtube_video_id: found.youtube_video_id,
@@ -2141,24 +1902,27 @@ export class ChartService implements OnModuleInit {
       };
     }
 
+    // 상위 3개 중 기대 길이에 맞는 영상을 점수순으로, 외부 재생이 되는 첫 영상을 고른다
     const pick = (results: any[] | undefined) =>
-      (results || [])
-        .slice(0, 3)
-        .find(
-          (r) =>
-            r?.youtube_video_id &&
-            !(
-              target > 0 &&
-              r.durationSec > 0 &&
-              Math.abs(target - r.durationSec) >
-                FEED_MATCH_MAX_DURATION_DELTA_SEC
-            ),
-        );
+      this.pickPlayable(
+        (results || [])
+          .slice(0, 3)
+          .filter(
+            (r) =>
+              r?.youtube_video_id &&
+              !(
+                target > 0 &&
+                r.durationSec > 0 &&
+                Math.abs(target - r.durationSec) >
+                  FEED_MATCH_MAX_DURATION_DELTA_SEC
+              ),
+          ),
+      );
 
-    let best = pick(await this.searchForFeed(query, target));
+    let best = await pick(await this.searchForFeed(query, target));
     const alt = (input.altQuery || '').trim();
     if (!best && alt && alt.toLowerCase() !== query.toLowerCase()) {
-      best = pick(await this.searchForFeed(alt, target));
+      best = await pick(await this.searchForFeed(alt, target));
     }
     if (!best) return null;
 
@@ -2190,6 +1954,8 @@ export class ChartService implements OnModuleInit {
     if ((!query && !trackId) || !youtube_video_id) {
       return { success: false, data: null };
     }
+    if (query) this.resolutionMissUntil.delete(query);
+    if (trackId) this.resolutionMissUntil.delete(String(trackId));
 
     const itemsToSave: {
       search_query: string;
@@ -2276,8 +2042,11 @@ export class ChartService implements OnModuleInit {
   ): Promise<any[]> {
     const excludeKey = excludeVideoIds.slice().sort().join(',');
     const cacheKey = `${query.trim().toLowerCase()}_${targetDurationSec}_ex:${excludeKey}`;
+    // 외부 재생이 막힌 것으로 확인된 영상은 캐시된 결과에서도 빼고 돌려준다
+    const withoutBlocked = (list: any[]) =>
+      list.filter((r) => !this.blockedVideoIds.has(r.youtube_video_id));
     if (this.youtubeCache.has(cacheKey)) {
-      return this.youtubeCache.get(cacheKey)!;
+      return withoutBlocked(this.youtubeCache.get(cacheKey)!);
     }
 
     const queryKey = query.trim().toLowerCase();
@@ -2324,63 +2093,90 @@ export class ChartService implements OnModuleInit {
               data.contents?.twoColumnSearchResultsRenderer?.primaryContents
                 ?.sectionListRenderer?.contents[0]?.itemSectionRenderer
                 ?.contents || [];
-            const results: any[] = [];
 
+            // 1) 후보 목록 추출
+            const candidates: any[] = [];
             contents.forEach((c: any) => {
               const video = c.videoRenderer;
-              if (video && video.videoId) {
-                const videoId = video.videoId;
-                // 명시적으로 제외(exclude)된 영상은 건너뀀
-                if (excludeSet.has(videoId)) return;
+              if (!video || !video.videoId) return;
+              const videoId = video.videoId;
+              // 명시적으로 제외(exclude)했거나 외부 재생 차단이 확인된 영상은 건너뜀
+              if (excludeSet.has(videoId) || this.blockedVideoIds.has(videoId))
+                return;
 
-                const rawTitle = video.title?.runs[0]?.text || '';
-                const rawChannel = video.ownerText?.runs[0]?.text || '';
-                const lengthText =
-                  video.lengthText?.simpleText ||
-                  video.lengthText?.runs?.[0]?.text ||
-                  '';
-                const durationSec = this.parseDurationText(lengthText);
-
-                const viewCountText =
+              const rawTitle = (video.title?.runs || [])
+                .map((r: any) => r.text || '')
+                .join('');
+              const rawChannel = video.ownerText?.runs?.[0]?.text || '';
+              const lengthText =
+                video.lengthText?.simpleText ||
+                video.lengthText?.runs?.[0]?.text ||
+                '';
+              candidates.push({
+                videoId,
+                rawTitle,
+                rawChannel,
+                badge: channelBadgeOf(video),
+                durationSec: this.parseDurationText(lengthText),
+                viewCountText:
                   video.viewCountText?.simpleText ||
                   video.shortViewCountText?.simpleText ||
                   video.viewCountText?.runs?.map((r: any) => r.text).join('') ||
-                  '';
-                const publishedTimeText =
+                  '',
+                publishedTimeText:
                   video.publishedTimeText?.simpleText ||
                   video.publishedTimeText?.runs?.[0]?.text ||
-                  '';
-
-                let baseScore = this.scoreAudioCandidate(
-                  rawTitle,
-                  rawChannel,
-                  targetDurationSec,
-                  durationSec,
-                  query,
-                );
-
-                // 페널티 수치 반영 (쿼리별 페널티 5000점 감점, 글로벌 페널티 3000점 감점)
-                const compositeKey = `${queryKey}::${videoId}`;
-                const qPenalty =
-                  (this.matchPenalties.get(compositeKey) || 0) * 5000;
-                const gPenalty = (this.matchPenalties.get(videoId) || 0) * 3000;
-                baseScore = baseScore - qPenalty - gPenalty;
-
-                results.push({
-                  youtube_video_id: videoId,
-                  custom_title: rawTitle,
-                  custom_artist: rawChannel,
-                  rawTitle,
-                  rawChannel,
-                  score: baseScore,
-                  thumbnail: `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
-                  ...(durationSec > 0 ? { durationSec } : {}),
-                  viewCountText,
-                  publishedTimeText,
-                });
-              }
+                  '',
+              });
             });
 
+            // 2) 기대 재생시간을 모르면 결과들이 모이는 길이(가사 영상·음원 재업로드가 공유하는 원곡 길이)를 쓴다
+            const effectiveTarget =
+              targetDurationSec > 0
+                ? targetDurationSec
+                : consensusDuration(
+                    candidates.map((c) => ({
+                      title: c.rawTitle,
+                      channel: c.rawChannel,
+                      durationSec: c.durationSec,
+                    })),
+                    query,
+                  );
+
+            // 3) 점수 계산
+            const results: any[] = candidates.map((c) => {
+              let baseScore = scoreAudioCandidate({
+                title: c.rawTitle,
+                channel: c.rawChannel,
+                badge: c.badge,
+                targetDurationSec: effectiveTarget,
+                candidateDurationSec: c.durationSec,
+                searchQuery: query,
+              });
+
+              // 페널티 수치 반영 (쿼리별 페널티 5000점 감점, 글로벌 페널티 3000점 감점)
+              const compositeKey = `${queryKey}::${c.videoId}`;
+              const qPenalty =
+                (this.matchPenalties.get(compositeKey) || 0) * 5000;
+              const gPenalty = (this.matchPenalties.get(c.videoId) || 0) * 3000;
+              baseScore = baseScore - qPenalty - gPenalty;
+
+              return {
+                youtube_video_id: c.videoId,
+                custom_title: c.rawTitle,
+                custom_artist: c.rawChannel,
+                rawTitle: c.rawTitle,
+                rawChannel: c.rawChannel,
+                channelBadge: c.badge,
+                score: baseScore,
+                thumbnail: `https://img.youtube.com/vi/${c.videoId}/hqdefault.jpg`,
+                ...(c.durationSec > 0 ? { durationSec: c.durationSec } : {}),
+                viewCountText: c.viewCountText,
+                publishedTimeText: c.publishedTimeText,
+              };
+            });
+
+            // 점수가 같으면 YouTube 검색 순서를 유지한다 (Array.sort는 안정 정렬)
             results.sort((a, b) => b.score - a.score);
 
             if (results.length > 0) {
@@ -2445,6 +2241,466 @@ export class ChartService implements OnModuleInit {
 
   // API 키 없이 YouTube 영상 재생길이(초) 배치 조회 (watch 페이지 스크래핑)
   private durationStore = new Map<string, number>();
+
+  // ───────────────────────── 외부 재생 차단 영상 처리 ─────────────────────────
+
+  private loadBlockedVideosFromDisk() {
+    try {
+      if (!fs.existsSync(this.blockedFilePath)) return;
+      const list = JSON.parse(
+        fs.readFileSync(this.blockedFilePath, 'utf-8') || '[]',
+      );
+      if (Array.isArray(list)) {
+        list
+          .filter(isYoutubeVideoId)
+          .forEach((id) => this.blockedVideoIds.add(id));
+      }
+    } catch (e: any) {
+      this.logger.warn(
+        `[Blocked] Failed to load blocked videos from disk: ${e?.message || e}`,
+      );
+    }
+  }
+
+  private saveBlockedVideosToDisk() {
+    try {
+      if (!fs.existsSync(this.dataDir)) {
+        fs.mkdirSync(this.dataDir, { recursive: true });
+      }
+      fs.writeFileSync(
+        this.blockedFilePath,
+        JSON.stringify(Array.from(this.blockedVideoIds), null, 2),
+        'utf-8',
+      );
+    } catch (e: any) {
+      this.logger.warn(
+        `[Blocked] Failed to save blocked videos to disk: ${e?.message || e}`,
+      );
+    }
+  }
+
+  /** Supabase youtube_blocked_videos 테이블에서 차단 목록을 읽는다 (테이블이 없으면 디스크 목록만 쓴다) */
+  private async loadBlockedVideosFromSupabase() {
+    const { url, key } = this.getSupabaseConfig();
+    if (!url || !key) return;
+    try {
+      const response = await fetch(
+        `${url}/rest/v1/youtube_blocked_videos?select=video_id`,
+        {
+          headers: {
+            apikey: key,
+            Authorization: `Bearer ${key}`,
+            Accept: 'application/json',
+          },
+        },
+      );
+      if (!response.ok) {
+        this.logger.warn(
+          `[Blocked] youtube_blocked_videos read failed: HTTP ${response.status} (docs/supabase_youtube_blocked_videos.sql 적용 여부 확인)`,
+        );
+        return;
+      }
+      const rows: { video_id: string }[] = await response.json();
+      rows
+        .map((r) => r.video_id)
+        .filter(isYoutubeVideoId)
+        .forEach((id) => this.blockedVideoIds.add(id));
+      this.logger.log(
+        `[Blocked] Loaded ${this.blockedVideoIds.size} blocked videos.`,
+      );
+    } catch (e: any) {
+      this.logger.warn(
+        `[Blocked] Failed to load blocked videos from Supabase: ${e?.message || e}`,
+      );
+    }
+  }
+
+  /**
+   * 영상을 차단 목록에 올리고, 그 영상을 가리키던 저장된 매칭(메모리·DB)을 모두 지운다.
+   * 검색 결과 캐시는 읽을 때 차단 영상을 걸러 내므로 따로 비우지 않는다.
+   */
+  async markVideoBlocked(
+    videoId: string,
+    reason: string,
+    searchQuery = '',
+  ): Promise<void> {
+    if (!isYoutubeVideoId(videoId)) return;
+    const isNew = !this.blockedVideoIds.has(videoId);
+    this.blockedVideoIds.add(videoId);
+    this.playabilityCache.set(videoId, { status: 'blocked', at: Date.now() });
+
+    for (const [k, v] of this.youtubeResolutionStore.entries()) {
+      if (v.youtube_video_id === videoId) this.youtubeResolutionStore.delete(k);
+    }
+    if (!isNew) return;
+
+    this.logger.log(
+      `[Blocked] Video ${videoId} blocked (${reason}) for "${searchQuery}"`,
+    );
+    this.saveBlockedVideosToDisk();
+
+    const { url, key } = this.getSupabaseConfig();
+    if (!url || !key) return;
+    const headers = { apikey: key, Authorization: `Bearer ${key}` };
+    try {
+      await fetch(`${url}/rest/v1/youtube_blocked_videos`, {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates',
+        },
+        body: JSON.stringify({
+          video_id: videoId,
+          reason,
+          search_query: searchQuery || null,
+          blocked_at: new Date().toISOString(),
+        }),
+      });
+      await fetch(
+        `${url}/rest/v1/youtube_resolution_cache?youtube_video_id=eq.${encodeURIComponent(videoId)}`,
+        { method: 'DELETE', headers },
+      );
+    } catch (e: any) {
+      this.logger.warn(
+        `[Blocked] Failed to persist blocked video ${videoId}: ${e?.message || e}`,
+      );
+    }
+  }
+
+  isVideoBlocked(videoId?: string): boolean {
+    return !!videoId && this.blockedVideoIds.has(videoId);
+  }
+
+  /** watch 페이지로 외부 재생 가능 여부를 확인한다 (재생시간도 함께 저장) */
+  async checkPlayability(videoId: string): Promise<Playability> {
+    if (!isYoutubeVideoId(videoId)) return 'unknown';
+    if (this.blockedVideoIds.has(videoId)) return 'blocked';
+    const cached = this.playabilityCache.get(videoId);
+    if (
+      cached &&
+      (cached.status !== 'ok' ||
+        Date.now() - cached.at < this.PLAYABILITY_OK_TTL_MS)
+    ) {
+      return cached.status;
+    }
+    try {
+      const res = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
+        signal: AbortSignal.timeout(YOUTUBE_SEARCH_TIMEOUT_MS),
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.8',
+        },
+      });
+      if (!res.ok) return 'unknown';
+      const html = await res.text();
+      const status = parsePlayability(html);
+      const len = html.match(/"lengthSeconds"\s*:\s*"(\d+)"/);
+      if (len) {
+        const dur = parseInt(len[1], 10);
+        if (dur > 0) this.durationStore.set(videoId, dur);
+      }
+      if (status !== 'unknown') {
+        this.playabilityCache.set(videoId, { status, at: Date.now() });
+      }
+      return status;
+    } catch {
+      return 'unknown';
+    }
+  }
+
+  /**
+   * 점수순 후보 중 외부 재생이 되는 첫 영상을 고른다 (최대 maxChecks개 확인).
+   * 막힌 영상은 차단 목록에 올린다. 확인할 수 없는 경우(unknown)는 그대로 받아들인다.
+   */
+  async pickPlayable<T extends { youtube_video_id?: string }>(
+    candidates: T[],
+    maxChecks = 3,
+  ): Promise<T | null> {
+    let checks = 0;
+    for (const c of candidates) {
+      const id = c?.youtube_video_id;
+      if (!isYoutubeVideoId(id) || this.blockedVideoIds.has(id)) continue;
+      if (checks >= maxChecks) return null;
+      checks++;
+      const status = await this.checkPlayability(id);
+      if (status === 'blocked') {
+        await this.markVideoBlocked(id, 'embed_precheck');
+        continue;
+      }
+      if (status === 'unplayable') continue;
+      return c;
+    }
+    return null;
+  }
+
+  /**
+   * 검색어에 맞는 원곡 영상 중 외부 재생이 되는 것을 찾는다.
+   * persist=true면 찾은 매칭을 저장해 다음부터 처음부터 이 영상을 쓰게 한다.
+   */
+  async findPlayableAlternative(
+    query: string,
+    excludeIds: string[],
+    targetDurationSec = 0,
+    persist = true,
+  ): Promise<{ youtube_video_id: string; durationSec: number } | null> {
+    const results = await this.searchYoutubeKeyless(
+      query,
+      targetDurationSec > 0 ? Math.round(targetDurationSec) : 0,
+      excludeIds.filter(isYoutubeVideoId),
+    );
+    const top = results.slice(0, 6);
+    // 기대 길이와 크게 다른 영상(라이브·편집본)은 뒤로 미룬다
+    const near = top.filter(
+      (r) =>
+        !(
+          targetDurationSec > 0 &&
+          r.durationSec > 0 &&
+          Math.abs(targetDurationSec - r.durationSec) > 45
+        ),
+    );
+    const ordered = [...near, ...top.filter((r) => !near.includes(r))];
+    const best = await this.pickPlayable(ordered, 3);
+    if (!best) return null;
+
+    const durationSec = best.durationSec || Math.round(targetDurationSec) || 0;
+    if (persist) {
+      this.youtubeResolutionStore.set(query, {
+        youtube_video_id: best.youtube_video_id,
+        durationSec,
+      });
+      await this.saveDbResolutions([
+        {
+          search_query: query,
+          youtube_video_id: best.youtube_video_id,
+          duration_sec: durationSec,
+        },
+      ]);
+    }
+    return { youtube_video_id: best.youtube_video_id, durationSec };
+  }
+
+  /**
+   * 재생 중 YouTube 플레이어 오류(101/150 임베드 차단, 100 영상 없음 등) 신고.
+   * 서버가 YouTube에서 직접 확인해 막힌 영상이면 차단 목록에 올리고, 대체 영상을 찾아 저장한 뒤 돌려준다.
+   * 확인되지 않으면(서버에서는 재생 가능) 차단하지 않고, 이번 재생에 쓸 대체 영상만 돌려준다.
+   */
+  async reportUnplayableVideo(data: {
+    searchQuery?: string;
+    custom_title?: string;
+    custom_artist?: string;
+    youtube_video_id?: string;
+    durationSec?: number;
+    errorCode?: number;
+  }): Promise<{
+    confirmed: boolean;
+    alternative: { youtube_video_id: string; durationSec: number } | null;
+  }> {
+    const videoId = data.youtube_video_id;
+    const query = trackQueryKey(data);
+    if (!isYoutubeVideoId(videoId) || !query) {
+      return { confirmed: false, alternative: null };
+    }
+
+    const inflightKey = `${videoId}::${query.toLowerCase()}`;
+    const running = this.unplayableReportInflight.get(inflightKey);
+    if (running) return running;
+
+    const task = (async () => {
+      // 검색 점수에도 감점을 남긴다 (차단이 확인되지 않은 경우에도 다음 검색에서 뒤로 밀리도록)
+      const compositeKey = `${query.toLowerCase()}::${videoId}`;
+      this.matchPenalties.set(
+        compositeKey,
+        (this.matchPenalties.get(compositeKey) || 0) + 3,
+      );
+      this.matchPenalties.set(
+        videoId,
+        (this.matchPenalties.get(videoId) || 0) + 3,
+      );
+      this.savePersistedMismatchData();
+
+      const status = await this.checkPlayability(videoId);
+      const confirmed = status === 'blocked' || status === 'unplayable';
+      if (confirmed) {
+        const embedCodes = [101, 150];
+        await this.markVideoBlocked(
+          videoId,
+          embedCodes.includes(Number(data.errorCode))
+            ? 'embed_disabled'
+            : `player_error_${data.errorCode ?? 'unknown'}`,
+          query,
+        );
+      }
+
+      // 다른 사용자의 신고로 이미 대체 영상이 저장돼 있으면 그대로 쓴다
+      const saved = await this.getSongMapping(query);
+      if (
+        saved?.youtube_video_id &&
+        saved.youtube_video_id !== videoId &&
+        !this.blockedVideoIds.has(saved.youtube_video_id)
+      ) {
+        return {
+          confirmed,
+          alternative: {
+            youtube_video_id: saved.youtube_video_id,
+            durationSec: saved.durationSec || 0,
+          },
+        };
+      }
+
+      const alternative = await this.findPlayableAlternative(
+        query,
+        [videoId],
+        data.durationSec || 0,
+        confirmed,
+      );
+      return { confirmed, alternative };
+    })();
+
+    this.unplayableReportInflight.set(inflightKey, task);
+    try {
+      return await task;
+    } finally {
+      // 짧은 시간 안의 중복 신고는 같은 결과를 돌려주고, 이후에는 다시 확인할 수 있게 한다
+      setTimeout(
+        () => this.unplayableReportInflight.delete(inflightKey),
+        60_000,
+      ).unref?.();
+    }
+  }
+
+  /** DB에 매칭이 없던 키는 잠시 다시 조회하지 않는다 (플레이리스트 응답마다 DB를 읽지 않도록) */
+  private resolutionMissUntil = new Map<string, number>();
+  private readonly RESOLUTION_MISS_TTL_MS = 5 * 60 * 1000;
+
+  /** 저장된 매칭을 메모리에 채운다 (최근에 없던 키는 건너뛰고, 긴 목록은 나눠서 조회) */
+  private async ensureResolutionsLoaded(keys: string[]): Promise<void> {
+    const now = Date.now();
+    const toLoad = Array.from(new Set(keys)).filter(
+      (k) =>
+        k &&
+        !this.youtubeResolutionStore.has(k) &&
+        (this.resolutionMissUntil.get(k) || 0) < now,
+    );
+    for (let i = 0; i < toLoad.length; i += 40) {
+      await this.loadDbResolutions(toLoad.slice(i, i + 40));
+    }
+    toLoad
+      .filter((k) => !this.youtubeResolutionStore.has(k))
+      .forEach((k) =>
+        this.resolutionMissUntil.set(k, now + this.RESOLUTION_MISS_TTL_MS),
+      );
+  }
+
+  /**
+   * 응답으로 나가는 곡에 저장된 매칭을 반영한다.
+   * 큐레이션 곡은 추가할 때 복사해 둔 영상 ID를 그대로 갖고 있어서, 나중에 관리자가 수동 매칭을 바꾸거나
+   * 영상이 외부 재생 차단으로 대체돼도 그대로는 반영되지 않는다. 그래서 내보낼 때 다시 맞춘다.
+   * 1) 관리자 수동 매칭(트랙 ID, "가수 곡명" 키)이 있으면 그 영상으로 바꾼다
+   * 2) 곡의 영상이 차단돼 있으면 검색어 키로 저장된 대체 영상으로 바꾸고, 없으면 백그라운드에서 찾는다
+   * 차단된 영상을 가리키는 매칭은 쓰지 않는다.
+   */
+  async applyVideoMappings<
+    T extends {
+      id?: string | number;
+      youtube_video_id?: string;
+      durationSec?: number;
+      searchQuery?: string;
+      custom_title?: string;
+      custom_artist?: string;
+    },
+  >(tracks: T[]): Promise<T[]> {
+    if (!Array.isArray(tracks) || tracks.length === 0) return tracks;
+
+    // 관리자 화면이 수동 매칭을 저장하는 키: 트랙 ID와 "가수 곡명"
+    const manualKeys = (t: T) =>
+      [
+        t?.id !== undefined && t?.id !== null ? String(t.id) : '',
+        `${t?.custom_artist || ''} ${t?.custom_title || ''}`.trim(),
+      ].filter(Boolean);
+    const usable = (k: string) => {
+      const v = this.youtubeResolutionStore.get(k);
+      return v && !this.blockedVideoIds.has(v.youtube_video_id) ? v : null;
+    };
+
+    await this.ensureResolutionsLoaded(
+      tracks.flatMap((t) => [
+        ...manualKeys(t),
+        ...(this.blockedVideoIds.has(t?.youtube_video_id || '')
+          ? [trackQueryKey(t)]
+          : []),
+      ]),
+    );
+
+    return tracks.map((t) => {
+      if (!t) return t;
+      const manual = manualKeys(t).map(usable).find(Boolean);
+      const isBlocked = this.blockedVideoIds.has(t.youtube_video_id || '');
+      const fallback = isBlocked ? usable(trackQueryKey(t)) : null;
+      const mapped = manual || fallback;
+
+      if (mapped) {
+        if (mapped.youtube_video_id === t.youtube_video_id) return t;
+        return {
+          ...t,
+          youtube_video_id: mapped.youtube_video_id,
+          durationSec: mapped.durationSec || t.durationSec,
+        };
+      }
+      const key = trackQueryKey(t);
+      if (isBlocked && key) {
+        this.queueAlternativeResolution(
+          key,
+          t.youtube_video_id as string,
+          t.durationSec || 0,
+        );
+      }
+      return t;
+    });
+  }
+
+  async applyVideoMappingsToPlaylists(
+    playlists: CategoryPlaylist[],
+  ): Promise<CategoryPlaylist[]> {
+    return Promise.all(
+      playlists.map(async (p) => ({
+        ...p,
+        tracks: await this.applyVideoMappings(p.tracks || []),
+      })),
+    );
+  }
+
+  /** 대체 영상 찾기를 하나씩, 간격을 두고 실행한다 (같은 곡은 한 번만) */
+  private queueAlternativeResolution(
+    query: string,
+    blockedId: string,
+    durationSec: number,
+  ) {
+    if (this.alternativeQueued.has(query)) return;
+    this.alternativeQueued.add(query);
+    this.alternativeChain = this.alternativeChain
+      .then(async () => {
+        try {
+          if (!this.youtubeResolutionStore.has(query)) {
+            await this.findPlayableAlternative(
+              query,
+              [blockedId],
+              durationSec,
+              true,
+            );
+          }
+        } catch (e: any) {
+          this.logger.warn(
+            `[Blocked] Alternative search failed for "${query}": ${e?.message || e}`,
+          );
+        } finally {
+          this.alternativeQueued.delete(query);
+          await sleep(FEED_SEARCH_MIN_INTERVAL_MS);
+        }
+      })
+      .catch(() => undefined);
+  }
 
   async getDurations(videoIds: string[]): Promise<Record<string, number>> {
     const unique = Array.from(new Set(videoIds.filter(Boolean)));
@@ -3008,8 +3264,11 @@ export class ChartService implements OnModuleInit {
           } catch (_) {}
         }
 
-        if (results && results.length > 0) {
-          const best = results[0];
+        const best =
+          results && results.length > 0
+            ? await this.pickPlayable(results.slice(0, 5))
+            : null;
+        if (best) {
           const dur = best.durationSec || 0;
           this.youtubeResolutionStore.set(query, {
             youtube_video_id: best.youtube_video_id,

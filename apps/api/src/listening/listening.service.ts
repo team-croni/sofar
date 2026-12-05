@@ -1011,6 +1011,42 @@ export class ListeningService {
       }));
   }
 
+  /**
+   * 응답에 담긴 곡(단일 곡·플레이리스트 수록곡)에 저장된 영상 매칭을 반영한다.
+   * 관리자 수동 매칭·외부 재생 차단 대체가 큐레이션 플레이리스트에 복사된 예전 영상 ID보다 우선하도록,
+   * 캐시된 추천 결과에도 매번 적용한다.
+   */
+  async withMappedVideos<
+    V extends {
+      items: Array<{
+        track?: CandidateTrack;
+        playlist?: { tracks?: CandidateTrack[] };
+      }>;
+    },
+  >(value: V): Promise<V> {
+    const slots: CandidateTrack[] = [];
+    value.items.forEach((it) => {
+      if (it.track) slots.push(it.track);
+      it.playlist?.tracks?.forEach((t) => slots.push(t));
+    });
+    if (slots.length === 0) return value;
+    const mapped = await this.chartService.applyVideoMappings(slots);
+    let i = 0;
+    const next = () => mapped[i++];
+    const items = value.items.map((it) => {
+      const track = it.track ? next() : undefined;
+      const tracks = it.playlist?.tracks?.map(() => next());
+      return {
+        ...it,
+        ...(it.track ? { track } : {}),
+        ...(it.playlist && tracks
+          ? { playlist: { ...it.playlist, tracks } }
+          : {}),
+      };
+    });
+    return { ...value, items };
+  }
+
   async getHomeRecommendations(userId: string | null, clientId: string | null) {
     const cacheKey = this.recCacheKey(userId, clientId);
     const cached = this.recCache.get(cacheKey);

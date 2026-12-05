@@ -10,7 +10,9 @@ export class ChartController {
     @Query('limit') limit?: string,
   ): Promise<{ success: boolean; count: number; data: ChartTrack[] }> {
     const parsedLimit = limit ? parseInt(limit, 10) : 20;
-    const tracks = await this.chartService.getTopCharts(parsedLimit);
+    const tracks = await this.chartService.applyVideoMappings(
+      await this.chartService.getTopCharts(parsedLimit),
+    );
     return {
       success: true,
       count: tracks.length,
@@ -23,7 +25,9 @@ export class ChartController {
     @Query('limit') limit?: string,
   ): Promise<{ success: boolean; count: number; data: ChartTrack[] }> {
     const parsedLimit = limit ? parseInt(limit, 10) : 100;
-    const tracks = await this.chartService.getPopularRankings(parsedLimit);
+    const tracks = await this.chartService.applyVideoMappings(
+      await this.chartService.getPopularRankings(parsedLimit),
+    );
     return {
       success: true,
       count: tracks.length,
@@ -37,7 +41,9 @@ export class ChartController {
     count: number;
     data: CategoryPlaylist[];
   }> {
-    const playlists = await this.chartService.getCuratedCategoryPlaylists();
+    const playlists = await this.chartService.applyVideoMappingsToPlaylists(
+      await this.chartService.getCuratedCategoryPlaylists(),
+    );
     return {
       success: true,
       count: playlists.length,
@@ -51,7 +57,9 @@ export class ChartController {
     count: number;
     data: CategoryPlaylist[];
   }> {
-    const playlists = await this.chartService.getCuratedYoutubePlaylists();
+    const playlists = await this.chartService.applyVideoMappingsToPlaylists(
+      await this.chartService.getCuratedYoutubePlaylists(),
+    );
     return {
       success: true,
       count: playlists.length,
@@ -67,7 +75,9 @@ export class ChartController {
     count: number;
     data: CategoryPlaylist[];
   }> {
-    const playlists = await this.chartService.getCuratedYoutubePlaylists();
+    const playlists = await this.chartService.applyVideoMappingsToPlaylists(
+      await this.chartService.getCuratedYoutubePlaylists(),
+    );
     return {
       success: true,
       count: playlists.length,
@@ -109,6 +119,75 @@ export class ChartController {
     },
   ): Promise<{ success: boolean; message?: string }> {
     return this.chartService.recordMatchFeedback(body || { isCorrect: false });
+  }
+
+  /**
+   * 재생 중 플레이어 오류(임베드 차단 등) 신고. 서버가 YouTube에서 직접 확인한 뒤
+   * 막힌 영상이면 차단 목록에 올리고 대체 영상을 저장해 돌려준다.
+   */
+  @Post('report-unplayable')
+  async reportUnplayable(
+    @Body()
+    body: {
+      searchQuery?: string;
+      custom_title?: string;
+      custom_artist?: string;
+      youtube_video_id?: string;
+      durationSec?: number;
+      errorCode?: number;
+    },
+  ): Promise<{
+    success: boolean;
+    confirmed: boolean;
+    alternative: { youtube_video_id: string; durationSec: number } | null;
+  }> {
+    const result = await this.chartService.reportUnplayableVideo(body || {});
+    return { success: true, ...result };
+  }
+
+  /**
+   * 곡 목록의 최신 영상 ID (관리자 수동 매칭·외부 재생 차단 대체 반영).
+   * 앱을 다시 열 때 브라우저에 저장돼 있던 현재 곡·대기열이 예전 영상을 들고 있으면 바꾸는 데 쓴다.
+   * 보낸 순서 그대로 돌려준다.
+   */
+  @Post('resolve-videos')
+  async resolveVideos(
+    @Body()
+    body: {
+      tracks?: Array<{
+        id?: string | number;
+        youtube_video_id?: string;
+        durationSec?: number;
+        searchQuery?: string;
+        custom_title?: string;
+        custom_artist?: string;
+      }>;
+    },
+  ): Promise<{
+    success: boolean;
+    data: Array<{ youtube_video_id?: string; durationSec?: number }>;
+  }> {
+    const str = (v: unknown, max: number) =>
+      typeof v === 'string' ? v.slice(0, max) : undefined;
+    const tracks = (Array.isArray(body?.tracks) ? body.tracks : [])
+      .slice(0, 500)
+      .map((t) => ({
+        id: typeof t?.id === 'number' ? t.id : str(t?.id, 200),
+        youtube_video_id: str(t?.youtube_video_id, 20),
+        durationSec:
+          typeof t?.durationSec === 'number' ? t.durationSec : undefined,
+        searchQuery: str(t?.searchQuery, 300),
+        custom_title: str(t?.custom_title, 300),
+        custom_artist: str(t?.custom_artist, 300),
+      }));
+    const mapped = await this.chartService.applyVideoMappings(tracks);
+    return {
+      success: true,
+      data: mapped.map((t) => ({
+        youtube_video_id: t.youtube_video_id,
+        durationSec: t.durationSec,
+      })),
+    };
   }
 
   @Get('song-mapping')
@@ -175,6 +254,7 @@ export class ChartController {
     @Query('q') query?: string,
     @Query('duration') duration?: string,
     @Query('exclude') exclude?: string,
+    @Query('playable') playable?: string,
   ): Promise<{ success: boolean; count: number; data: any[] }> {
     if (!query) return { success: false, count: 0, data: [] };
     const targetDurationSec = duration ? parseInt(duration, 10) : 0;
@@ -184,11 +264,19 @@ export class ChartController {
           .map((id) => id.trim())
           .filter(Boolean)
       : [];
-    const results = await this.chartService.searchYoutubeKeyless(
+    let results = await this.chartService.searchYoutubeKeyless(
       query,
       targetDurationSec,
       excludeVideoIds,
     );
+    // playable=1: 외부 재생이 되는 첫 후보를 맨 앞으로 (곡을 바로 재생할 때 쓰는 검색)
+    if (playable === '1' && results.length > 0) {
+      const first = await this.chartService.pickPlayable(results.slice(0, 5));
+      if (first) results = [first, ...results.filter((r) => r !== first)];
+      results = results.filter(
+        (r) => !this.chartService.isVideoBlocked(r.youtube_video_id),
+      );
+    }
     return {
       success: true,
       count: results.length,
