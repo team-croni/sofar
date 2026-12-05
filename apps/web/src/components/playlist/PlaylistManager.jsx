@@ -1248,10 +1248,11 @@ export default function PlaylistManager() {
         (item) => String(item.selectedPlaylistId ?? '') !== deletedId
           && String(item.activeSharedPlaylist?.id ?? '') !== deletedId
       );
-      if (String(selectedPlaylistId) === deletedId) {
+      if (String(selectedPlaylistId) === deletedId || String(activeSharedPlaylist?.id ?? '') === deletedId) {
         // 지금 열린 화면이 기록에 다시 쌓이지 않게 하고 목록으로 돌아간다
         isNavigatingBackRef.current = true;
         setSelectedPlaylistId(null);
+        if (setActiveSharedPlaylist && String(activeSharedPlaylist?.id ?? '') === deletedId) setActiveSharedPlaylist(null);
         playEnterGrid();
       }
       showToast('플레이리스트가 삭제되었습니다.');
@@ -1547,7 +1548,51 @@ export default function PlaylistManager() {
   const canCopyDetailLink = isShareablePlaylistId(detailShareId)
     && (detailOwnPlaylist ? !!detailOwnPlaylist.is_public : !!activeSharedPlaylist);
 
-  const playlistDetailDropdownOptions = [
+  /**
+   * 내 플레이리스트 메뉴 항목 (사이드바 카드 ⋮ 메뉴와 상세 머리글 ⋯ 메뉴가 함께 쓴다)
+   * 순서: 대기열에 추가 · 정보 수정 · 공유하기/공유 해제 · 링크 복사 · (beforeDelete) · 플레이리스트 삭제
+   */
+  const buildOwnPlaylistMenuOptions = (pl, { iconSize = 14, beforeDelete = [] } = {}) => {
+    const count = (playlistPreviews[pl.id] || []).length;
+    return [
+      {
+        label: '대기열에 추가',
+        icon: <ListPlus size={iconSize + 1} />,
+        onClick: (e) => handleAddPlaylistToQueue(pl.id, e)
+      },
+      {
+        // 이름 · 커버 · Now Playing 커스텀(배경/효과) 수정
+        label: '정보 수정',
+        icon: <Pencil size={iconSize} />,
+        onClick: (e) => openEditModal(pl, e)
+      },
+      ...(count > 0 || pl.is_public ? [
+        {
+          label: pl.is_public ? '공유 해제' : '공유하기',
+          icon: <Share2 size={iconSize} />,
+          className: pl.is_public ? 'shared-option' : '',
+          onClick: (e) => handleToggleSharePlaylist(pl, e)
+        }
+      ] : []),
+      ...(pl.is_public && isShareablePlaylistId(pl.id) ? [
+        {
+          label: '링크 복사',
+          icon: <Link2 size={iconSize} />,
+          onClick: (e) => handleCopyPlaylistLink(pl.id, e)
+        }
+      ] : []),
+      ...beforeDelete,
+      {
+        label: '플레이리스트 삭제',
+        icon: <Trash2 size={iconSize} />,
+        className: 'btn-delete',
+        onClick: (e) => handleDeletePlaylist(pl.id, e)
+      }
+    ];
+  };
+
+  // 상세 화면에서만 쓰는 재생 항목 (내 플레이리스트 · 공유 · 큐레이션 공통)
+  const detailPlayOptions = [
     {
       label: '전체 재생',
       icon: <Play size={15} />,
@@ -1558,10 +1603,29 @@ export default function PlaylistManager() {
       icon: <Shuffle size={15} />,
       className: isDetailShuffle ? 'active-option' : '',
       onClick: handleShufflePlayDetail
-    },
+    }
+  ];
+
+  const playlistDetailDropdownOptions = (!isReadOnlyShared && detailOwnPlaylist) ? [
+    // 내 플레이리스트: 사이드바 카드 메뉴와 같은 항목에 재생 · 곡 비우기만 더한다
+    ...detailPlayOptions,
+    ...buildOwnPlaylistMenuOptions(detailOwnPlaylist, {
+      iconSize: 15,
+      beforeDelete: [
+        {
+          label: '곡 전체 삭제',
+          icon: <Trash2 size={15} />,
+          className: 'btn-delete',
+          onClick: handleClearPlaylistTracks
+        }
+      ]
+    })
+  ] : [
+    // 다른 사람이 공유한 플레이리스트 · 차트 등: 재생 · 대기열 · 링크 복사만
+    ...detailPlayOptions,
     {
-      label: '대기열에 전체 추가',
-      icon: <ListPlus size={15} />,
+      label: '대기열에 추가',
+      icon: <ListPlus size={16} />,
       onClick: (e) => {
         if (activeSharedPlaylist) {
           const tracks = getCurrentDetailTracks();
@@ -1582,23 +1646,6 @@ export default function PlaylistManager() {
         label: '링크 복사',
         icon: <Link2 size={15} />,
         onClick: (e) => handleCopyPlaylistLink(detailShareId, e)
-      }
-    ] : []),
-    ...(!isReadOnlyShared ? [
-      {
-        // 이름 · 커버 · Now Playing 커스텀(배경/효과) 수정
-        label: '정보 수정',
-        icon: <Pencil size={15} />,
-        onClick: (e) => {
-          const currentPl = playlists.find(p => String(p.id) === String(selectedPlaylistId || activeSharedPlaylist?.id));
-          if (currentPl) openEditModal(currentPl, e);
-        }
-      },
-      {
-        label: '전체 삭제',
-        icon: <Trash2 size={15} />,
-        className: 'btn-delete',
-        onClick: handleClearPlaylistTracks
       }
     ] : [])
   ];
@@ -2222,39 +2269,7 @@ export default function PlaylistManager() {
                     <div className="playlist-folder-grid">
                       {playlists.map((pl, plIdx) => {
                         const count = (playlistPreviews[pl.id] || []).length;
-                        const folderDropdownOptions = [
-                          {
-                            label: '대기열 추가',
-                            icon: <ListPlus size={16} />,
-                            onClick: () => handleAddPlaylistToQueue(pl.id)
-                          },
-                          {
-                            label: '정보 수정',
-                            icon: <Pencil size={14} />,
-                            onClick: () => openEditModal(pl)
-                          },
-                          ...(count > 0 || pl.is_public ? [
-                            {
-                              label: pl.is_public ? '공유 해제' : '공유하기',
-                              icon: <Share2 size={14} />,
-                              className: pl.is_public ? 'shared-option' : '',
-                              onClick: (e) => handleToggleSharePlaylist(pl, e)
-                            }
-                          ] : []),
-                          ...(pl.is_public && isShareablePlaylistId(pl.id) ? [
-                            {
-                              label: '링크 복사',
-                              icon: <Link2 size={14} />,
-                              onClick: (e) => handleCopyPlaylistLink(pl.id, e)
-                            }
-                          ] : []),
-                          {
-                            label: '삭제',
-                            icon: <Trash2 size={14} />,
-                            className: 'btn-delete',
-                            onClick: () => handleDeletePlaylist(pl.id)
-                          }
-                        ];
+                        const folderDropdownOptions = buildOwnPlaylistMenuOptions(pl, { iconSize: 14 });
 
                         const isEnteringThisFolder = enteringFolderId === pl.id;
 
