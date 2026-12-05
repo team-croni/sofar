@@ -102,9 +102,11 @@ export class ListeningController {
     @Headers('authorization') authorization?: string,
   ) {
     const userId = await this.listeningService.resolveUserId(authorization);
-    const result = await this.listeningService.getHomeRecommendations(
-      userId,
-      typeof clientId === 'string' ? clientId.slice(0, 100) : null,
+    const result = await this.listeningService.withMappedVideos(
+      await this.listeningService.getHomeRecommendations(
+        userId,
+        typeof clientId === 'string' ? clientId.slice(0, 100) : null,
+      ),
     );
     return { success: true, personalized: !result.coldStart, ...result };
   }

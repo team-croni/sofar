@@ -106,3 +106,19 @@ export const formatArtistName = (rawArtist) => {
   return parseSingleArtist(rawArtist);
 };
 
+
+/**
+ * 같은 곡이면서 지금 플레이어에 올라간 영상까지 같은지.
+ * 서버가 곡의 영상을 바꿨는데(관리자 수동 매칭, 외부 재생 차단 대체) 저장된 현재 곡은 예전 영상일 때,
+ * 곡 행을 누르면 예전 영상을 이어 재생하지 않고 새 영상을 불러오도록 구분한다.
+ * 재생 중 자동으로 대체 영상으로 바뀐 현재 곡(_hasRetriedAlternative)은 같은 영상으로 본다.
+ */
+export const isSameLoadedVideo = (t, active) => {
+  if (!isMatchTrack(t, active)) return false;
+  if (active._hasRetriedAlternative) return true;
+  const valid = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{11}$/.test(id);
+  if (valid(t.youtube_video_id) && valid(active.youtube_video_id)) {
+    return t.youtube_video_id === active.youtube_video_id;
+  }
+  return true;
+};

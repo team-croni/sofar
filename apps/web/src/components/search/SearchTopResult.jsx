@@ -1,6 +1,6 @@
 import { Play, Headphones, MoreVertical } from 'lucide-react';
 import { useAudio } from '../../contexts/AudioContext';
-import { isMatchTrack, formatArtistName } from '../../utils/trackUtils';
+import { isMatchTrack, isSameLoadedVideo, formatArtistName } from '../../utils/trackUtils';
 import TrackThumbnail from '../playlist/TrackThumbnail';
 import TrackActionDropdown from '../ui/TrackActionDropdown';
 import { handleTrackDragStart } from '../../utils/dragUtils';
@@ -12,10 +12,12 @@ export default function SearchTopResult({ track }) {
   if (!track) return null;
 
   const isCurrent = isMatchTrack(track, currentTrack);
+  // 같은 곡이어도 영상이 바뀌었으면(수동 매칭·차단 대체) 이어 재생하지 않고 새 영상을 불러온다
+  const isLoadedVideo = isSameLoadedVideo(track, currentTrack);
 
   const handlePlayClick = (e) => {
     e?.stopPropagation();
-    if (isCurrent) {
+    if (isLoadedVideo) {
       togglePlay();
     } else {
       markNextPlayTrigger('search');

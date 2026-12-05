@@ -239,17 +239,20 @@ export function scoreAudioCandidate(rawTitle, rawChannel, targetDurationSec = 0,
 }
 
 // 백엔드 API를 통한 키리스 YouTube 검색 (API Key 불필요 및 안전하게 백엔드 처리)
-export async function searchYoutube(query, targetDurationSec = 0, excludeVideoIds = []) {
+// options.playable: 서버가 상위 후보의 외부 재생 가능 여부를 확인해 재생되는 영상을 맨 앞에 둔다 (곡을 바로 재생할 때)
+export async function searchYoutube(query, targetDurationSec = 0, excludeVideoIds = [], options = {}) {
   if (!query || !query.trim()) return [];
 
   const backendUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4500);
+    // 재생 가능 확인은 영상 페이지를 한두 번 더 읽으므로 조금 더 기다린다
+    const timeoutId = setTimeout(() => controller.abort(), options.playable ? 8000 : 4500);
     const durationParam = targetDurationSec > 0 ? `&duration=${targetDurationSec}` : '';
     const excludeParam = excludeVideoIds && excludeVideoIds.length > 0 ? `&exclude=${excludeVideoIds.join(',')}` : '';
-    const backendRes = await fetch(`${backendUrl}/api/chart/search-youtube?q=${encodeURIComponent(query)}${durationParam}${excludeParam}`, {
+    const playableParam = options.playable ? '&playable=1' : '';
+    const backendRes = await fetch(`${backendUrl}/api/chart/search-youtube?q=${encodeURIComponent(query)}${durationParam}${excludeParam}${playableParam}`, {
       signal: controller.signal,
     });
     clearTimeout(timeoutId);

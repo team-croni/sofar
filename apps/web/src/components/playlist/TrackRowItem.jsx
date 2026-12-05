@@ -7,7 +7,7 @@ import TrackTitleMarquee from './TrackTitleMarquee';
 import { formatDuration } from '../../utils/durationCache';
 import { useTrackDuration } from '../../hooks/useTrackDuration';
 import { useAudio } from '../../contexts/AudioContext';
-import { isMatchTrack } from '../../utils/trackUtils';
+import { isMatchTrack, isSameLoadedVideo } from '../../utils/trackUtils';
 import { handleTrackDragStart } from '../../utils/dragUtils';
 import './TrackRowItem.css';
 import ArtistLinks from '../ui/ArtistLinks';
@@ -32,13 +32,15 @@ export default function TrackRowItem({
   const location = useLocation();
 
   const isCurrent = isMatchTrack(track, currentTrack);
+  // 같은 곡이어도 영상이 바뀌었으면(수동 매칭·차단 대체) 이어 재생하지 않고 새 영상을 불러온다
+  const isLoadedVideo = isSameLoadedVideo(track, currentTrack);
 
   const isPlayingCurrent = isCurrent && (isPlaying || isLoadingTrack);
 
   const displayDurationSec = useTrackDuration(track, isCurrent, audioDuration);
 
   const handleRowClick = () => {
-    if (isCurrent) {
+    if (isLoadedVideo) {
       togglePlay();
     } else {
       playTrack(track);
@@ -117,7 +119,7 @@ export default function TrackRowItem({
         <div onClick={(e) => e.stopPropagation()} draggable={false}>
           <TrackActionDropdown
             track={track}
-            onPlay={isCurrent ? togglePlay : () => playTrack(track)}
+            onPlay={isLoadedVideo ? togglePlay : () => playTrack(track)}
             onAddQueue={addToQueue}
             extraOptions={extraOptions}
             align="right"

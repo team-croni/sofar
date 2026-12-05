@@ -16,6 +16,7 @@ describe('ChartService feed search', () => {
       });
     jest.spyOn(svc as any, 'getSongMapping').mockResolvedValue(null);
     jest.spyOn(svc as any, 'saveDbResolutions').mockResolvedValue(undefined);
+    jest.spyOn(svc, 'checkPlayability').mockResolvedValue('ok');
     return { svc, calls };
   }
 
@@ -40,7 +41,11 @@ describe('ChartService feed search', () => {
   it('막혔다가 풀리면 기다렸다 다시 찾는다', async () => {
     let blocked = true;
     const { svc } = make((q) =>
-      blocked ? [] : q === 'artist song' ? [video('v1')] : [video('c')],
+      blocked
+        ? []
+        : q === 'artist song'
+          ? [video('v1xxxxxxxxx')]
+          : [video('c')],
     );
     const done = svc.matchOriginalTrack({
       searchQuery: 'artist song',
@@ -50,7 +55,7 @@ describe('ChartService feed search', () => {
     blocked = false;
     await jest.advanceTimersByTimeAsync(10_000); // 5초 뒤 다시 시도
     await expect(done).resolves.toEqual({
-      youtube_video_id: 'v1',
+      youtube_video_id: 'v1xxxxxxxxx',
       durationSec: 200,
     });
   });
