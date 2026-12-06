@@ -3,6 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import Avatar from '../ui/Avatar';
 import sofarLogo from '@sofar/assets/sofar-logo.svg';
 import { channelPath } from '../../hooks/useChannel';
+import { avatarColorIndex } from '../../utils/avatarColor';
+
+const ANONYMOUS_AUTHOR = '익명의 리스너';
 
 /**
  * 플레이리스트 만든 사람 표시: "[종류 · ][아바타] 이름[ · 부가 정보]"
@@ -16,6 +19,11 @@ export default function PlaylistAuthor({ playlist, official = false, prefix = nu
   const author = playlist?.author || (official ? 'sofar' : '');
   const isSofar = official || author === 'sofar';
   const handle = !isSofar ? playlist?.authorHandle : null;
+  // 기본 아바타 색: 서버가 준 색 번호, 없으면 작성자 계정 ID로 (익명이면 이름 기준 — 계정을 짐작할 수 없게)
+  const anonymous = author === ANONYMOUS_AUTHOR;
+  const colorIndex = anonymous
+    ? null
+    : playlist?.authorColor ?? avatarColorIndex(playlist?.user_id || playlist?.ownerId);
 
   if (!author) {
     return <span className="playlist-author__text">{[prefix, suffix].filter(Boolean).join(' · ')}</span>;
@@ -28,7 +36,7 @@ export default function PlaylistAuthor({ playlist, official = false, prefix = nu
           <img src={sofarLogo} alt="" />
         </span>
       ) : (
-        <Avatar src={playlist?.authorAvatar || null} name={author} size={16} className="playlist-author__avatar" />
+        <Avatar src={playlist?.authorAvatar || null} name={author} gradientIndex={colorIndex} size={16} className="playlist-author__avatar" />
       )}
       <span className="playlist-author__text">{author}</span>
     </>

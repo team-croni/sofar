@@ -398,6 +398,10 @@ export function AuthProvider({ children }) {
     if (error) return { error };
     if (data?.user) setUser(data.user);
 
+    // 채널(내 채널·팔로워 목록)에 보이는 이름·이미지를 바로 새로 받는다
+    queryClient.invalidateQueries({ queryKey: ['channel'] });
+    queryClient.invalidateQueries({ queryKey: ['channel-users'] });
+
     // 내 플레이리스트에 표시되는 작성자 이름도 맞춰 줌 (익명 표시 중이면 유지)
     if (nickname !== undefined) {
       await supabase

@@ -26,6 +26,7 @@ import { useHandle, useHandleCheck } from '../hooks/useHandle';
 import { channelPath } from '../hooks/useChannel';
 import { ANONYMOUS_AUTHOR } from '../hooks/useSettings';
 import './AccountPages.css';
+import { avatarColorIndex } from '../utils/avatarColor';
 
 const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
 
@@ -204,7 +205,7 @@ function ProfileCard({ user }) {
   return (
     <section className="acct-card profile-card">
       <div className="profile-avatar-wrap">
-        <Avatar src={avatar} name={name} size={96} />
+        <Avatar src={avatar} name={name} gradientIndex={avatarColorIndex(user?.id)} size={96} />
         <Dropdown
           align="left"
           trigger={(isOpen) => (
@@ -366,8 +367,9 @@ export default function MyInfoPage() {
         tracks: previews[p.id] || [],
         authorAvatar: p.author === ANONYMOUS_AUTHOR ? null : myAvatar,
         authorHandle: p.author === ANONYMOUS_AUTHOR ? null : myHandle,
+        authorColor: p.author === ANONYMOUS_AUTHOR ? null : avatarColorIndex(user?.id),
       })),
-    [playlists, previews, myAvatar, myHandle],
+    [playlists, previews, myAvatar, myHandle, user?.id],
   );
 
   const likeCounts = usePlaylistLikeCounts(sharedPlaylists.map((p) => p.id));

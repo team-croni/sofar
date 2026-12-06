@@ -77,6 +77,8 @@ export interface CandidatePlaylist {
   /** 계절·기념일 큐레이션의 노출 기간. 기간 밖 플레이리스트는 서비스가 미리 뺀다 */
   season?: SeasonWindow | null;
   ownerId?: string | null;
+  /** 익명('익명의 리스너')으로 공유한 플레이리스트. 팔로우 가산점·이유를 붙이지 않는다 (채널과 연결되지 않게) */
+  anonymous?: boolean;
   createdAt?: string | null;
   tracks: CandidateTrack[];
   [key: string]: unknown;
@@ -157,6 +159,8 @@ export interface EngineInput {
   occasions?: SeasonalInput[];
   /** 공개 플레이리스트별 반응 집계 (본인 제외, 사람 수 기준) */
   playlistStats?: Record<string, PlaylistStats>;
+  /** 사용자가 팔로우하는 채널(사용자 ID). 그 채널의 공유 플레이리스트를 앞쪽에 둔다 */
+  followedOwners?: string[];
   /** 있으면 밴딧 모드: 팔별 노출·보상 집계로 곡 자리를 나눈다 */
   bandit?: { stats: Partial<Record<Arm, ArmStats>> };
   /** 있으면 고정 가중치 대신 학습한 가중치로 곡 점수를 낸다 (3단계) */
@@ -450,6 +454,14 @@ interface TrackCandidate {
   arm: Arm;
   features: LtrFeatureValues;
 }
+
+/** 팔로우한 채널 플레이리스트의 가산점. 같은 채널의 n번째(점수순)는 FOLLOW_BOOST / n로 줄여, 한 채널이 목록을 독차지하지 않게 한다 */
+export const FOLLOW_BOOST = 0.6;
+/** 팔로우한 채널의 플레이리스트를 '새 플레이리스트'로 보는 기간 */
+const FOLLOW_FRESH_DAYS = 14;
+
+const authorNameOf = (pl: CandidatePlaylist) =>
+  typeof pl.author === 'string' && pl.author.trim() ? pl.author.trim() : null;
 
 export function recommend(input: EngineInput): EngineOutput {
   const trackLimit = input.trackLimit ?? 16;
@@ -782,26 +794,53 @@ export function recommend(input: EngineInput): EngineOutput {
   };
   const popPlMax = maxPositive(ownedOut.map(popInPlaylist)) || 1;
 
-  const scoredPlaylists = ownedOut
-    .map((pl) => {
-      const info = playlistRel.get(pl.id);
-      const rel = (info?.rel || 0) / relMax;
-      const pop = popInPlaylist(pl) / popPlMax;
-      const social = socialScoreOf(statsOf(pl)) / socialMax;
-      const score = coldStart
-        ? 0.5 * pop + 0.5 * social + jitter(pl.id) * 3
-        : 0.6 * rel + 0.2 * pop + 0.2 * social + jitter(pl.id);
-      let reason = '많이 듣는 플레이리스트';
-      if (!coldStart && rel > 0.15 && info?.seedKey) {
-        const seedTitle = profile.trackTitle.get(info.seedKey);
-        if (seedTitle)
-          reason = `${withJosa(`'${seedTitle}'`, '이', '가')} 담긴 플레이리스트`;
-      } else if (social > 0.6 && (statsOf(pl)?.likes || 0) > 0) {
-        reason = '리스너들이 좋아하는 플레이리스트';
-      }
-      return { pl, score, reason };
-    })
-    .sort((a, b) => b.score - a.score);
+  // 팔로우한 채널의 공유 플레이리스트 (익명 공유는 채널과 연결하지 않으므로 제외)
+  const followedOwners = new Set(input.followedOwners || []);
+  const isFollowedPlaylist = (pl: CandidatePlaylist) =>
+    pl.kind === 'shared' &&
+    !pl.anonymous &&
+    !!pl.ownerId &&
+    followedOwners.has(pl.ownerId);
+
+  const baseScored = ownedOut.map((pl) => {
+    const info = playlistRel.get(pl.id);
+    const rel = (info?.rel || 0) / relMax;
+    const pop = popInPlaylist(pl) / popPlMax;
+    const social = socialScoreOf(statsOf(pl)) / socialMax;
+    const score = coldStart
+      ? 0.5 * pop + 0.5 * social + jitter(pl.id) * 3
+      : 0.6 * rel + 0.2 * pop + 0.2 * social + jitter(pl.id);
+    let reason = '많이 듣는 플레이리스트';
+    if (!coldStart && rel > 0.15 && info?.seedKey) {
+      const seedTitle = profile.trackTitle.get(info.seedKey);
+      if (seedTitle)
+        reason = `${withJosa(`'${seedTitle}'`, '이', '가')} 담긴 플레이리스트`;
+    } else if (social > 0.6 && (statsOf(pl)?.likes || 0) > 0) {
+      reason = '리스너들이 좋아하는 플레이리스트';
+    }
+    return { pl, score, reason };
+  });
+
+  // 팔로우 가산점: 채널별로 점수순 n번째 플레이리스트에 FOLLOW_BOOST / n
+  if (followedOwners.size > 0) {
+    const byOwner = new Map<string, typeof baseScored>();
+    for (const s of baseScored) {
+      if (!isFollowedPlaylist(s.pl)) continue;
+      const list = byOwner.get(s.pl.ownerId as string) || [];
+      list.push(s);
+      byOwner.set(s.pl.ownerId as string, list);
+    }
+    for (const list of byOwner.values()) {
+      list
+        .sort((a, b) => b.score - a.score)
+        .forEach((s, i) => {
+          s.score += FOLLOW_BOOST / (i + 1);
+          const name = authorNameOf(s.pl);
+          if (name) s.reason = `팔로우하는 ${name}님의 플레이리스트`;
+        });
+    }
+  }
+  const scoredPlaylists = baseScored.sort((a, b) => b.score - a.score);
 
   const pickedPlaylists: {
     pl: CandidatePlaylist;
@@ -816,27 +855,33 @@ export function recommend(input: EngineInput): EngineOutput {
     pickedPlaylists.push(s);
     pickedPlIds.add(s.pl.id);
   }
-  // 최근 좋아요를 받은 플레이리스트가 먼저, 그다음 최근에 공유/추가된 순
+  // 팔로우한 채널의 새 플레이리스트가 먼저, 그다음 최근 좋아요를 받은 것, 그다음 최근에 공유/추가된 순
+  const isFollowedFresh = (pl: CandidatePlaylist) =>
+    isFollowedPlaylist(pl) &&
+    input.now - (Date.parse(pl.createdAt || '') || 0) <
+      FOLLOW_FRESH_DAYS * DAY_MS;
   const fresh = ownedOut
     .filter((pl) => isRecommendTabPlaylist(pl) && !pickedPlIds.has(pl.id))
     .sort(
       (a, b) =>
+        Number(isFollowedFresh(b)) - Number(isFollowedFresh(a)) ||
         (statsOf(b)?.likes_14d || 0) - (statsOf(a)?.likes_14d || 0) ||
         (Date.parse(b.createdAt || '') || 0) -
           (Date.parse(a.createdAt || '') || 0),
     );
+  const freshReason = (pl: CandidatePlaylist) => {
+    const name = authorNameOf(pl);
+    if (isFollowedFresh(pl) && name)
+      return `팔로우하는 ${name}님의 새 플레이리스트`;
+    if ((statsOf(pl)?.likes_14d || 0) > 0)
+      return '요즘 좋아요를 받는 플레이리스트';
+    return pl.kind === 'curated'
+      ? '새로 추가된 큐레이션'
+      : '새로 공유된 플레이리스트';
+  };
   for (const pl of fresh) {
     if (pickedPlaylists.length >= playlistLimit) break;
-    const recentlyLiked = (statsOf(pl)?.likes_14d || 0) > 0;
-    pickedPlaylists.push({
-      pl,
-      score: 0,
-      reason: recentlyLiked
-        ? '요즘 좋아요를 받는 플레이리스트'
-        : pl.kind === 'curated'
-          ? '새로 추가된 큐레이션'
-          : '새로 공유된 플레이리스트',
-    });
+    pickedPlaylists.push({ pl, score: 0, reason: freshReason(pl) });
     pickedPlIds.add(pl.id);
   }
   for (const s of scoredPlaylists) {
@@ -877,6 +922,7 @@ export function recommend(input: EngineInput): EngineOutput {
   }
 
   const { shelves, shelfItems } = buildShelves({
+    freshReason,
     coldStart,
     profile,
     candidates,
@@ -939,6 +985,8 @@ interface ShelfContext {
   /** 섞인 추천 목록 (바꾸지 않는다) */
   items: RecommendationItem[];
   statsOf: (pl: CandidatePlaylist) => PlaylistStats | undefined;
+  /** '새 플레이리스트' 자리의 추천 이유 (팔로우한 채널의 새 것 → 최근 좋아요 → 새로 공유/추가) */
+  freshReason: (pl: CandidatePlaylist) => string;
 }
 
 const isRecommendTabPlaylist = (pl: CandidatePlaylist) =>
@@ -1172,12 +1220,7 @@ function buildShelves(ctx: ShelfContext): {
     );
   const freshPool = ctx.fresh.map((pl) => ({
     pl,
-    reason:
-      (ctx.statsOf(pl)?.likes_14d || 0) > 0
-        ? '요즘 좋아요를 받는 플레이리스트'
-        : pl.kind === 'curated'
-          ? '새로 추가된 큐레이션'
-          : '새로 공유된 플레이리스트',
+    reason: ctx.freshReason(pl),
   }));
 
   const listenerShelf = () => {

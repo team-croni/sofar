@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Link2, Pencil, Home, ListMusic, Heart, Music, CalendarDays } from 'lucide-react';
+import { Pencil, Home, RotateCw, ListMusic, Heart, Music, CalendarDays, UserPlus, UserMinus, Users } from 'lucide-react';
 import { useAudio } from '../contexts/AudioContext';
-import { Avatar, Button } from '../components/ui';
+import { Avatar, Button, Modal } from '../components/ui';
 import SharedPlaylistCard from '../components/home/SharedPlaylistCard';
-import { useChannel, channelUrl } from '../hooks/useChannel';
+import { useChannel, useChannelUsers, useFollowChannel, channelPath } from '../hooks/useChannel';
 import { useHandle } from '../hooks/useHandle';
-import { vinylHueFromSeed } from '../utils/vinylColor';
+import { avatarFallbackColor } from '../components/ui/Avatar';
+import { toneFromHex, toneFromImage } from '../utils/channelTone';
 import { relativeTime, fullDate } from '../utils/relativeTime';
 import './AccountPages.css';
 import './ChannelPage.css';
@@ -88,17 +89,35 @@ function useChannelScroll(pageRef, bannerRef, sentinelRef, enabled) {
   return stuck;
 }
 
-/** 프로필 뒤 배경: 프로필 이미지를 크게 흐리거나(없으면 핸들별 색), 아래로 갈수록 페이지 배경에 녹아든다 */
-function ChannelHeroBackdrop({ channel }) {
+/**
+ * 채널 머리 배경색: 프로필 이미지의 대표 색을 어두운 한 가지 톤으로 (이미지가 없거나 읽지 못하면
+ * 기본 아바타의 대표 색). 밝기를 고정해 어떤 이미지여도 이름·핸들이 잘 읽힌다.
+ */
+function useChannelTone(avatarUrl, nickname, avatarColor) {
+  const fallback = toneFromHex(avatarFallbackColor(nickname, avatarColor));
+  const [imageTone, setImageTone] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    setImageTone(null);
+    toneFromImage(avatarUrl).then((tone) => {
+      if (alive) setImageTone(tone);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [avatarUrl]);
+
+  // 이미지가 있으면 색을 읽기 전까지는 무채색으로 두었다가 부드럽게 바꾼다 (다른 색이 잠깐 비치지 않게)
+  if (avatarUrl) return imageTone || 'oklch(0.3 0 0)';
+  return fallback;
+}
+
+/** 프로필 뒤 배경: 한 가지 톤이 아래로 갈수록 페이지 배경에 녹아든다 */
+function ChannelHeroBackdrop({ tone }) {
   return (
     <div className="channel-hero-backdrop" aria-hidden="true">
-      <div className="channel-hero-media">
-        {channel.avatarUrl ? (
-          <img src={channel.avatarUrl} alt="" className="channel-hero-img" draggable={false} />
-        ) : (
-          <div className="channel-hero-gradient" />
-        )}
-      </div>
+      <div className="channel-hero-media" style={{ '--ch-tone': tone }} />
     </div>
   );
 }
@@ -117,7 +136,6 @@ function ChannelSkeleton() {
             <div className="channel-skel channel-skel--name" />
             <div className="channel-skel channel-skel--sub" />
             <div className="channel-actions">
-              <div className="channel-skel channel-skel--button" />
               <div className="channel-skel channel-skel--button" />
             </div>
           </div>
@@ -145,43 +163,139 @@ function ChannelSkeleton() {
   );
 }
 
+/** 팔로우 버튼: 팔로우 중이면 '팔로우 취소'로 보여, 누르면 바로 취소된다 */
+function FollowButton({ handle, following }) {
+  const { showToast } = useAudio();
+  const { isMember, setFollow, isPending } = useFollowChannel(handle);
+
+  const toggle = async () => {
+    if (!isMember) {
+      showToast('로그인 후 이용할 수 있습니다.');
+      return;
+    }
+    if (isPending) return;
+    const next = !following;
+    try {
+      await setFollow(next);
+      showToast(next ? `@${handle} 채널을 팔로우합니다` : `@${handle} 채널 팔로우를 취소했습니다`);
+    } catch (error) {
+      showToast(error.message || '요청을 처리하지 못했습니다.');
+    }
+  };
+
+  return (
+    <Button
+      variant={following ? 'secondary' : 'primary'}
+      size="sm"
+      leadingIcon={following ? <UserMinus size={14} /> : <UserPlus size={14} />}
+      onClick={toggle}
+      aria-pressed={following}
+    >
+      {following ? '팔로우 취소' : '팔로우'}
+    </Button>
+  );
+}
+
+/** 팔로워·팔로잉 목록: 누르면 그 사람의 채널로 간다 */
+function ChannelUserList({ handle, kind, onNavigate }) {
+  const navigate = useNavigate();
+  const { data: users, isLoading, isError } = useChannelUsers(handle, kind);
+
+  if (isLoading) {
+    return (
+      <ul className="channel-user-list" aria-busy="true">
+        {Array.from({ length: 4 }, (_, i) => (
+          <li key={i} className="channel-user-row is-skeleton">
+            <div className="channel-skel channel-skel--user-avatar" />
+            <div className="channel-skel channel-skel--sub" />
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  if (isError) return <p className="acct-empty">목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>;
+  if (!users?.length) {
+    const empty = kind === 'followers'
+      ? '아직 나를 팔로우하는 리스너가 없습니다. 채널 링크를 공유해 보세요.'
+      : '아직 팔로우한 채널이 없습니다. 마음에 드는 플레이리스트의 작성자를 눌러 팔로우해 보세요.';
+    return <p className="acct-empty">{empty}</p>;
+  }
+  return (
+    <ul className="channel-user-list">
+      {users.map((u, i) => (
+        <li key={u.handle} className="channel-user-row" style={{ '--enter-i': Math.min(i, 9) }}>
+          <button type="button" className="channel-user-link" onClick={() => { onNavigate?.(); navigate(channelPath(u.handle)); }}>
+            <Avatar src={u.avatarUrl} name={u.nickname} gradientIndex={u.avatarColor} size={44} />
+            <span className="channel-user-text">
+              <span className="channel-user-name">{u.nickname}</span>
+              <span className="channel-user-handle">@{u.handle}</span>
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const FOLLOW_KINDS = [
+  { id: 'followers', label: '팔로워' },
+  { id: 'following', label: '팔로잉' },
+];
+
+/** 내 채널에서만 여는 팔로워·팔로잉 목록 */
+function FollowListModal({ handle, kind, onKindChange, onClose, stats }) {
+  return (
+    <Modal isOpen={Boolean(kind)} onClose={onClose} title="팔로우" size="md" className="channel-follow-modal">
+      <div className="channel-sort channel-follow-switch" role="tablist" aria-label="팔로워·팔로잉">
+        {FOLLOW_KINDS.map((k) => (
+          <button
+            key={k.id}
+            type="button"
+            role="tab"
+            aria-selected={kind === k.id}
+            className={`channel-sort-btn ${kind === k.id ? 'is-active' : ''}`}
+            onClick={() => onKindChange(k.id)}
+          >
+            {k.label} {(stats?.[k.id] || 0).toLocaleString()}
+          </button>
+        ))}
+      </div>
+      {kind && <ChannelUserList key={kind} handle={handle} kind={kind} onNavigate={onClose} />}
+    </Modal>
+  );
+}
+
 /** 채널 = sofar.app/@handle 공개 프로필 (헤더 뒤까지 번지는 프로필 배경 + 헤더 아래에 붙는 탭 바) */
 export default function ChannelPage({ handle }) {
   const navigate = useNavigate();
   const { currentTrack, playTrack, addToQueue, setPlayingSource, showToast } = useAudio();
   const { handle: myHandle } = useHandle();
-  const { data, isLoading, isError } = useChannel(handle);
+  const { data, isLoading, isError, refetch, isFetching } = useChannel(handle);
   const [tab, setTab] = useState('playlists');
   const [sort, setSort] = useState('recent');
+  const [followList, setFollowList] = useState(null);
   const pageRef = useRef(null);
   const bannerRef = useRef(null);
   const sentinelRef = useRef(null);
   const ready = Boolean(data && !data.notFound);
   const stuck = useChannelScroll(pageRef, bannerRef, sentinelRef, ready);
+  const tone = useChannelTone(data?.avatarUrl || null, data?.nickname || '', data?.avatarColor ?? null);
 
   const hasPlayer = Boolean(currentTrack);
-  const isMine = Boolean(myHandle && data?.handle && myHandle === data.handle);
+  const isMine = Boolean(data?.viewer?.isSelf || (myHandle && data?.handle && myHandle === data.handle));
 
   const playlists = useMemo(() => {
     const list = (data?.playlists || []).map((pl) => ({
       ...pl,
       authorAvatar: data.avatarUrl,
       authorHandle: data.handle,
+      authorColor: data.avatarColor,
     }));
     if (sort === 'popular') {
       list.sort((a, b) => (b.likeCount - a.likeCount) || (b.trackCount - a.trackCount));
     }
     return list;
   }, [data, sort]);
-
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(channelUrl(data.handle));
-      showToast('채널 링크를 복사했습니다');
-    } catch {
-      showToast('링크를 복사하지 못했습니다');
-    }
-  };
 
   const playPlaylist = (pl) => {
     if (!pl.tracks?.length) {
@@ -215,9 +329,16 @@ export default function ChannelPage({ handle }) {
               ? `@${handle} 핸들을 쓰는 리스너가 없거나, 핸들이 바뀌었을 수 있습니다.`
               : '잠시 후 다시 시도해 주세요.'}
           </p>
-          <Button variant="secondary" size="sm" leadingIcon={<Home size={15} />} onClick={() => navigate('/')}>
-            홈으로
-          </Button>
+          <div className="channel-missing-actions">
+            {!data?.notFound && (
+              <Button variant="primary" size="sm" leadingIcon={<RotateCw size={15} />} loading={isFetching} onClick={() => refetch()}>
+                다시 시도
+              </Button>
+            )}
+            <Button variant="secondary" size="sm" leadingIcon={<Home size={15} />} onClick={() => navigate('/')}>
+              홈으로
+            </Button>
+          </div>
         </section>
       </div>
     );
@@ -239,29 +360,36 @@ export default function ChannelPage({ handle }) {
         <section
           ref={bannerRef}
           className="channel-hero"
-          style={{ '--ch-hue': vinylHueFromSeed(data.handle) }}
         >
-          <ChannelHeroBackdrop channel={data} />
+          <ChannelHeroBackdrop tone={tone} />
           <div className="channel-identity">
-          <Avatar src={data.avatarUrl} name={data.nickname} size={160} className="channel-avatar" />
+          <Avatar src={data.avatarUrl} name={data.nickname} gradientIndex={data.avatarColor} size={160} className="channel-avatar" />
           <div className="channel-identity-text">
             <h1 className="channel-name" title={data.nickname}>{data.nickname}</h1>
             <p className="channel-sub">
               <span className="channel-handle">@{data.handle}</span>
-              <span aria-hidden="true">·</span>
-              <span>플레이리스트 {data.stats.playlists.toLocaleString()}개</span>
-              <span aria-hidden="true">·</span>
-              <span>받은 좋아요 {data.stats.likes.toLocaleString()}</span>
+              {/* 팔로워·팔로잉은 내 채널에서만 보인다 */}
+              {isMine && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <button type="button" className="channel-sub-link" onClick={() => setFollowList('followers')}>
+                    팔로워 <strong>{(data.stats.followers || 0).toLocaleString()}</strong>
+                  </button>
+                  <span aria-hidden="true">·</span>
+                  <button type="button" className="channel-sub-link" onClick={() => setFollowList('following')}>
+                    팔로잉 <strong>{(data.stats.following || 0).toLocaleString()}</strong>
+                  </button>
+                </>
+              )}
+              {/* 플레이리스트·받은 좋아요 수는 '정보' 탭에서 보여 준다 */}
             </p>
             <div className="channel-actions">
+              {!isMine && <FollowButton handle={data.handle} following={Boolean(data.viewer?.following)} />}
               {isMine && (
-                <Button variant="primary" size="sm" leadingIcon={<Pencil size={14} />} onClick={() => navigate('/me')}>
+                <Button variant="secondary" size="sm" leadingIcon={<Pencil size={14} />} onClick={() => navigate('/me')}>
                   프로필 편집
                 </Button>
               )}
-              <Button variant="secondary" size="sm" leadingIcon={<Link2 size={14} />} onClick={copyLink}>
-                링크 복사
-              </Button>
             </div>
           </div>
           </div>
@@ -272,7 +400,7 @@ export default function ChannelPage({ handle }) {
         <div className={`channel-tabbar ${stuck ? 'is-stuck' : ''}`}>
           <div className="channel-tabbar-inner">
             <div className="channel-tabbar-identity" aria-hidden={!stuck}>
-              <Avatar src={data.avatarUrl} name={data.nickname} size={28} />
+              <Avatar src={data.avatarUrl} name={data.nickname} gradientIndex={data.avatarColor} size={28} />
               <span className="channel-tabbar-name">{data.nickname}</span>
             </div>
             <div className="channel-tabs" role="tablist" aria-label="채널 메뉴">
@@ -358,19 +486,25 @@ export default function ChannelPage({ handle }) {
               <li><ListMusic size={16} aria-hidden="true" /><strong>{data.stats.playlists.toLocaleString()}</strong><span>공개 플레이리스트</span></li>
               <li><Music size={16} aria-hidden="true" /><strong>{data.stats.tracks.toLocaleString()}</strong><span>담긴 곡</span></li>
               <li><Heart size={16} aria-hidden="true" /><strong>{data.stats.likes.toLocaleString()}</strong><span>받은 좋아요</span></li>
+              {isMine && (
+                <li><Users size={16} aria-hidden="true" /><strong>{(data.stats.followers || 0).toLocaleString()}</strong><span>팔로워</span></li>
+              )}
               {joined && (
                 <li><CalendarDays size={16} aria-hidden="true" /><strong>{joined}</strong><span>가입</span></li>
               )}
             </ul>
-            <div className="channel-about-link">
-              <span className="channel-about-url">{channelUrl(data.handle).replace(/^https?:\/\//, '')}</span>
-              <Button variant="secondary" size="sm" leadingIcon={<Link2 size={14} />} onClick={copyLink}>
-                링크 복사
-              </Button>
-            </div>
           </section>
         )}
       </div>
+      {isMine && (
+        <FollowListModal
+          handle={data.handle}
+          kind={followList}
+          onKindChange={setFollowList}
+          onClose={() => setFollowList(null)}
+          stats={data.stats}
+        />
+      )}
     </div>
   );
 }

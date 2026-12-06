@@ -1,4 +1,5 @@
 import { uploadedAvatarUrl } from '../account/avatar-storage';
+import { avatarColorIndex } from '../account/avatar-color';
 import { Injectable, Logger } from '@nestjs/common';
 import { ChartService } from '../chart/chart.service';
 import { activeOccasions } from '../chart/season';
@@ -882,6 +883,19 @@ export class ListeningService {
     return this.statsCache.value;
   }
 
+  /**
+   * 내가 팔로우하는 채널(사용자 ID). 추천 탭에서 그 채널의 플레이리스트를 앞쪽에 둔다.
+   * 팔로우가 바뀌면 채널 모듈이 invalidateRecommendations로 이 사용자의 추천 캐시를 지운다.
+   * 테이블이 없는 DB(SQL 실행 전)에서는 빈 목록.
+   */
+  private async loadFollowedOwners(userId: string | null): Promise<string[]> {
+    if (!userId) return [];
+    const rows = await this.rest<Array<{ followee_id: string }>>(
+      `channel_follows?follower_id=eq.${encodeURIComponent(userId)}&select=followee_id&order=created_at.desc&limit=2000`,
+    );
+    return (rows || []).map((r) => r.followee_id);
+  }
+
   private async loadSharedPlaylists(): Promise<CandidatePlaylist[]> {
     if (
       this.sharedCache &&
@@ -938,8 +952,14 @@ export class ListeningService {
             pl.author === ANONYMOUS_AUTHOR
               ? null
               : authors.get(pl.user_id || '')?.handle || null,
+          // 기본 아바타 색 (계정마다 고정). 익명이면 작성자를 짐작할 수 없게 보내지 않는다
+          authorColor:
+            pl.author === ANONYMOUS_AUTHOR
+              ? null
+              : avatarColorIndex(pl.user_id),
           cover: pl.cover_url || null,
           ownerId: pl.user_id || null,
+          anonymous: pl.author === ANONYMOUS_AUTHOR,
           createdAt: pl.created_at || null,
           trackCount: tracks.length,
           tracks,
@@ -1061,6 +1081,7 @@ export class ListeningService {
       top,
       notInterested,
       playlistStats,
+      followedOwners,
     ] = await Promise.all([
       this.loadHistory(userId, clientId),
       this.loadSignals(userId),
@@ -1070,6 +1091,7 @@ export class ListeningService {
       this.chartService.getTopCharts(50).catch(() => []),
       this.loadNotInterested(userId, clientId),
       this.loadPlaylistStats(),
+      this.loadFollowedOwners(userId),
     ]);
 
     const occasions = await this.loadOccasions(Date.now());
@@ -1101,6 +1123,7 @@ export class ListeningService {
       similar,
       notInterested,
       playlistStats,
+      followedOwners,
       occasions,
       ...(armStats ? { bandit: { stats: armStats } } : {}),
       ...(model ? { learnedWeights: model.weights } : {}),

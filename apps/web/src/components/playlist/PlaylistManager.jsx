@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAudio } from '../../contexts/AudioContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../contexts/AuthContext';
-import { Trash2, Plus, ChevronLeft, Music, MoreVertical, MoreHorizontal, Pencil, ListPlus, ListMusic, Search, Home, Headphones, Share2, Link2, Play, Shuffle, TvMinimal, LayoutGrid, Loader2 } from 'lucide-react';
+import { Trash2, Plus, ChevronLeft, Music, MoreVertical, MoreHorizontal, Pencil, ListPlus, ListMusic, Search, Home, Headphones, Share2, Play, Shuffle, TvMinimal, LayoutGrid, Loader2 } from 'lucide-react';
 
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -19,7 +19,6 @@ import { extractMetadataWithLocalLLM, cleanYoutubeMetadata, searchYoutube, fetch
 import { durationCache } from '../../utils/durationCache';
 import { extractTracksFromDragData, handleTrackDragStart, isInteractiveDragTarget, createCustomDragGhost } from '../../utils/dragUtils';
 import { isMatchTrack } from '../../utils/trackUtils';
-import { isShareablePlaylistId, copyPlaylistShareUrl } from '../../utils/shareLink';
 import { Button, Logo, Dropdown } from '../ui';
 import './PlaylistManager.css';
 
@@ -1285,16 +1284,11 @@ export default function PlaylistManager() {
     }
   };
 
-  const handleCopyPlaylistLink = async (playlistId, e) => {
-    if (e) e.stopPropagation();
-    const ok = await copyPlaylistShareUrl(playlistId);
-    showToast(ok ? '공유 링크가 복사되었습니다.' : '링크를 복사하지 못했습니다.');
-  };
-
-  const handleToggleSharePlaylist = async (pl, e) => {
+  // knownCount: 열어 둔 플레이리스트처럼 미리보기보다 정확한 곡 수를 알 때 넘긴다
+  const handleToggleSharePlaylist = async (pl, e, knownCount = 0) => {
     if (e) e.stopPropagation();
     const nextPublicState = !pl.is_public;
-    const count = (playlistPreviews[pl.id] || []).length;
+    const count = Math.max((playlistPreviews[pl.id] || []).length, knownCount);
     if (nextPublicState && count === 0) {
       showToast('곡이 없는 빈 플레이리스트는 공유할 수 없습니다.');
       return;
@@ -1305,10 +1299,7 @@ export default function PlaylistManager() {
         is_public: nextPublicState,
       });
       if (nextPublicState) {
-        const copied = isShareablePlaylistId(pl.id) && await copyPlaylistShareUrl(pl.id);
-        showToast(copied
-          ? `'${pl.title}' 플레이리스트를 공유했습니다. 링크가 복사되었습니다.`
-          : `'${pl.title}' 플레이리스트가 공유 플레이리스트에 등록되었습니다.`);
+        showToast(`'${pl.title}' 플레이리스트를 공유했습니다.`);
       } else {
         showToast(`'${pl.title}' 공유가 해제되었습니다.`);
       }
@@ -1545,15 +1536,15 @@ export default function PlaylistManager() {
     ? (!activeSharedPlaylist.isChartContext ? activeSharedPlaylist.id : null)
     : selectedPlaylistId;
   const detailOwnPlaylist = playlists.find(p => String(p.id) === String(detailShareId));
-  const canCopyDetailLink = isShareablePlaylistId(detailShareId)
-    && (detailOwnPlaylist ? !!detailOwnPlaylist.is_public : !!activeSharedPlaylist);
 
   /**
    * 내 플레이리스트 메뉴 항목 (사이드바 카드 ⋮ 메뉴와 상세 머리글 ⋯ 메뉴가 함께 쓴다)
-   * 순서: 대기열에 추가 · 정보 수정 · 공유하기/공유 해제 · 링크 복사 · (beforeDelete) · 플레이리스트 삭제
+   * 순서: 대기열에 추가 · 정보 수정 · 공유하기/공유 해제 · (beforeDelete) · 플레이리스트 삭제
+   * (링크 복사는 사이드바에 두지 않는다. 채널·내 정보·추천 카드 메뉴에서 복사)
+   * trackCount: 열어 둔 플레이리스트처럼 미리보기보다 정확한 곡 수를 알 때 넘긴다 (빈 플레이리스트는 공유 불가)
    */
-  const buildOwnPlaylistMenuOptions = (pl, { iconSize = 14, beforeDelete = [] } = {}) => {
-    const count = (playlistPreviews[pl.id] || []).length;
+  const buildOwnPlaylistMenuOptions = (pl, { iconSize = 14, beforeDelete = [], trackCount = 0 } = {}) => {
+    const count = Math.max((playlistPreviews[pl.id] || []).length, trackCount);
     return [
       {
         label: '대기열에 추가',
@@ -1571,14 +1562,7 @@ export default function PlaylistManager() {
           label: pl.is_public ? '공유 해제' : '공유하기',
           icon: <Share2 size={iconSize} />,
           className: pl.is_public ? 'shared-option' : '',
-          onClick: (e) => handleToggleSharePlaylist(pl, e)
-        }
-      ] : []),
-      ...(pl.is_public && isShareablePlaylistId(pl.id) ? [
-        {
-          label: '링크 복사',
-          icon: <Link2 size={iconSize} />,
-          onClick: (e) => handleCopyPlaylistLink(pl.id, e)
+          onClick: (e) => handleToggleSharePlaylist(pl, e, count)
         }
       ] : []),
       ...beforeDelete,
@@ -1611,6 +1595,7 @@ export default function PlaylistManager() {
     ...detailPlayOptions,
     ...buildOwnPlaylistMenuOptions(detailOwnPlaylist, {
       iconSize: 15,
+      trackCount: getCurrentDetailTracks().length,
       beforeDelete: [
         {
           label: '곡 전체 삭제',
@@ -1621,7 +1606,7 @@ export default function PlaylistManager() {
       ]
     })
   ] : [
-    // 다른 사람이 공유한 플레이리스트 · 차트 등: 재생 · 대기열 · 링크 복사만
+    // 다른 사람이 공유한 플레이리스트 · 차트 등: 재생 · 대기열만
     ...detailPlayOptions,
     {
       label: '대기열에 추가',
@@ -1640,14 +1625,7 @@ export default function PlaylistManager() {
           handleAddPlaylistToQueue(selectedPlaylistId, e);
         }
       }
-    },
-    ...(canCopyDetailLink ? [
-      {
-        label: '링크 복사',
-        icon: <Link2 size={15} />,
-        onClick: (e) => handleCopyPlaylistLink(detailShareId, e)
-      }
-    ] : [])
+    }
   ];
 
   const queueDropdownOptions = [

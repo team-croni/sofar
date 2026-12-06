@@ -533,3 +533,106 @@ describe('recommend.engine shelves', () => {
     expect(out.shelves.some((s) => s.id.startsWith('similar:'))).toBe(false);
   });
 });
+
+describe('recommend.engine follows', () => {
+  const liked = {
+    likes: 20,
+    likes_14d: 6,
+    viewers_30d: 80,
+    listeners_30d: 30,
+    share_visitors_30d: 5,
+  };
+  const shared = (
+    id: string,
+    ownerId: string,
+    over: Partial<CandidatePlaylist> = {},
+  ): CandidatePlaylist => ({
+    id,
+    kind: 'shared',
+    title: id,
+    author: `작성자-${ownerId}`,
+    ownerId,
+    createdAt: daysAgo(40),
+    tracks: [t(`${id}-1`, id)],
+    ...over,
+  });
+  const input = (over: Partial<EngineInput> = {}) =>
+    base({
+      playlists: [
+        ...playlists,
+        shared('popularPl', 'other', {}),
+        shared('followedPl', 'creator'),
+        shared('followedPl2', 'creator'),
+        shared('followedPl3', 'creator'),
+        shared('anonPl', 'creator', {
+          anonymous: true,
+          author: '익명의 리스너',
+        }),
+      ],
+      playlistStats: { popularPl: liked },
+      ...over,
+    });
+  const listenerOrder = (out: ReturnType<typeof recommend>) =>
+    out.shelves.find((s) => s.id === 'listeners')?.itemIds || [];
+  const reasonOf = (out: ReturnType<typeof recommend>, id: string) =>
+    [...out.items, ...out.shelfItems].find((i) => i.id === id)?.reason;
+
+  it('puts playlists from followed channels ahead of popular ones', () => {
+    const without = listenerOrder(recommend(input()));
+    expect(without.indexOf('shared:popularPl')).toBeLessThan(
+      without.indexOf('shared:followedPl'),
+    );
+
+    const out = recommend(input({ followedOwners: ['creator'] }));
+    const order = listenerOrder(out);
+    const followedIds = ['followedPl', 'followedPl2', 'followedPl3'].map(
+      (id) => `shared:${id}`,
+    );
+    const firstFollowed = order.find((id) => followedIds.includes(id));
+    expect(firstFollowed).toBeDefined();
+    expect(order.indexOf(firstFollowed as string)).toBeLessThan(
+      order.indexOf('shared:popularPl'),
+    );
+    expect(reasonOf(out, firstFollowed as string)).toBe(
+      '팔로우하는 작성자-creator님의 플레이리스트',
+    );
+  });
+
+  it('gives smaller boosts to later playlists of the same channel', () => {
+    const out = recommend(input({ followedOwners: ['creator'] }));
+    const scores = ['followedPl', 'followedPl2', 'followedPl3']
+      .map((id) => out.items.find((i) => i.itemId === id)?.score)
+      .filter((v): v is number => typeof v === 'number')
+      .sort((a, b) => b - a);
+    expect(scores.length).toBeGreaterThanOrEqual(2);
+    // 첫 번째와 마지막 사이 가산점 차이 (FOLLOW_BOOST × (1 - 1/n)) 만큼 벌어진다
+    expect(scores[0] - scores[scores.length - 1]).toBeGreaterThan(0.1);
+  });
+
+  it('does not link anonymous playlists to the followed channel', () => {
+    const out = recommend(input({ followedOwners: ['creator'] }));
+    const reason = reasonOf(out, 'shared:anonPl');
+    if (reason) expect(reason).not.toContain('팔로우');
+  });
+
+  it('shows new playlists from followed channels first among fresh picks', () => {
+    const out = recommend(
+      input({
+        followedOwners: ['newbie'],
+        playlists: [
+          ...playlists,
+          ...Array.from({ length: 14 }, (_, i) =>
+            shared(`filler${i}`, `o${i}`, { createdAt: daysAgo(1) }),
+          ),
+          shared('newFromFollowed', 'newbie', { createdAt: daysAgo(2) }),
+        ],
+      }),
+    );
+    const order = listenerOrder(out);
+    expect(order.indexOf('shared:newFromFollowed')).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf('shared:newFromFollowed')).toBeLessThan(8);
+    expect(reasonOf(out, 'shared:newFromFollowed')).toMatch(
+      /팔로우하는 작성자-newbie님의/,
+    );
+  });
+});
