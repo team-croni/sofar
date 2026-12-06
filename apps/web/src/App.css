@@ -13,6 +13,10 @@ image {
   user-drag: none;
 }
 
+button {
+  font-family: inherit;
+}
+
 /* App Container Layout */
 .app-container {
   width: 100%;

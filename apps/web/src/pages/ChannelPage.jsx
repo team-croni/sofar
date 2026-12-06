@@ -389,7 +389,7 @@ export default function ChannelPage({ handle }) {
             <div className="channel-actions">
               {!isMine && <FollowButton handle={data.handle} following={Boolean(data.viewer?.following)} />}
               {isMine && (
-                <Button variant="primary" size="sm" leadingIcon={<Pencil size={14} />} onClick={() => navigate('/me')}>
+                <Button variant="secondary" size="sm" leadingIcon={<Pencil size={14} />} onClick={() => navigate('/me')}>
                   프로필 편집
                 </Button>
               )}

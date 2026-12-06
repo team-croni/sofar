@@ -102,7 +102,7 @@
 .channel-name {
   margin: 0;
   font-size: var(--ch-name-size);
-  font-weight: 700;
+  font-weight: 500;
   line-height: 1.05;
   letter-spacing: -0.03em;
   color: var(--text-active);
@@ -124,7 +124,7 @@
 
 .channel-handle {
   color: var(--text-primary);
-  font-weight: 500;
+  font-weight: 300;
 }
 
 .channel-actions {

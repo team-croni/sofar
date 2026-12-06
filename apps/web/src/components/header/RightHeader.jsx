@@ -136,8 +136,7 @@ export default function RightHeader() {
               title={isGuest ? "로그인 및 메뉴" : `${userName} 프로필`}
               aria-label={isGuest ? "로그인 및 메뉴" : `${userName} 프로필`}
             >
-              <Avatar src={userAvatar} name={userName} gradientIndex={isGuest ? null : avatarColorIndex(user?.id)} size={30} />
-              <span className="user-profile-name">{userName}</span>
+              <Avatar src={userAvatar} name={userName} gradientIndex={isGuest ? null : avatarColorIndex(user?.id)} size={32} />
             </button>
           )}
         >
