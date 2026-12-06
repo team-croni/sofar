@@ -11,7 +11,7 @@ describe('avatarColorIndex', () => {
 
   it('spreads accounts across all colors', () => {
     const seen = new Set<number | null>();
-    for (let i = 0; i < 64; i++)
+    for (let i = 0; i < 200; i++)
       seen.add(
         avatarColorIndex(
           `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,

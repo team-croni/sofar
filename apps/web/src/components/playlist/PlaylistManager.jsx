@@ -1290,10 +1290,11 @@ export default function PlaylistManager() {
     showToast(ok ? '공유 링크가 복사되었습니다.' : '링크를 복사하지 못했습니다.');
   };
 
-  const handleToggleSharePlaylist = async (pl, e) => {
+  // knownCount: 열어 둔 플레이리스트처럼 미리보기보다 정확한 곡 수를 알 때 넘긴다
+  const handleToggleSharePlaylist = async (pl, e, knownCount = 0) => {
     if (e) e.stopPropagation();
     const nextPublicState = !pl.is_public;
-    const count = (playlistPreviews[pl.id] || []).length;
+    const count = Math.max((playlistPreviews[pl.id] || []).length, knownCount);
     if (nextPublicState && count === 0) {
       showToast('곡이 없는 빈 플레이리스트는 공유할 수 없습니다.');
       return;
@@ -1577,6 +1578,16 @@ export default function PlaylistManager() {
         }
       }
     },
+    // 내 플레이리스트를 열어 둔 상태: 목록 카드 메뉴와 같은 공유하기 / 공유 해제 (빈 플레이리스트는 공유할 수 없어 숨김)
+    ...(!isReadOnlyShared && detailOwnPlaylist
+      && (detailOwnPlaylist.is_public || getCurrentDetailTracks().length > 0) ? [
+      {
+        label: detailOwnPlaylist.is_public ? '공유 해제' : '공유하기',
+        icon: <Share2 size={15} />,
+        className: detailOwnPlaylist.is_public ? 'shared-option' : '',
+        onClick: (e) => handleToggleSharePlaylist(detailOwnPlaylist, e, getCurrentDetailTracks().length)
+      }
+    ] : []),
     ...(canCopyDetailLink ? [
       {
         label: '링크 복사',

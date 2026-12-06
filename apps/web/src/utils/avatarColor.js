@@ -4,7 +4,7 @@
  *
  * 익명으로 공유한 플레이리스트에는 쓰지 않는다 (색으로 작성자 계정을 짐작할 수 없게).
  */
-export const AVATAR_COLOR_COUNT = 4;
+export const AVATAR_COLOR_COUNT = 8;
 
 export function avatarColorIndex(userId) {
   if (!userId) return null;

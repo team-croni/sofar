@@ -3,7 +3,7 @@
  * 웹(apps/web/src/utils/avatarColor.js)과 같은 계산이어야 한다. 색 수는 웹 Avatar.jsx의 그라디언트 수.
  * 익명으로 공유한 플레이리스트에는 내보내지 않는다 (색으로 작성자 계정을 짐작할 수 없게).
  */
-export const AVATAR_COLOR_COUNT = 4;
+export const AVATAR_COLOR_COUNT = 8;
 
 export function avatarColorIndex(userId?: string | null): number | null {
   if (!userId) return null;
