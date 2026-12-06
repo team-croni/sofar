@@ -9,6 +9,7 @@ import { channelPath } from '../../hooks/useChannel';
 import Avatar from '../ui/Avatar';
 import Dropdown from '../ui/Dropdown';
 import './RightHeader.css';
+import { avatarColorIndex } from '../../utils/avatarColor';
 
 export default function RightHeader() {
   const navigate = useNavigate();
@@ -135,7 +136,7 @@ export default function RightHeader() {
               title={isGuest ? "로그인 및 메뉴" : `${userName} 프로필`}
               aria-label={isGuest ? "로그인 및 메뉴" : `${userName} 프로필`}
             >
-              <Avatar src={userAvatar} name={userName} size={30} />
+              <Avatar src={userAvatar} name={userName} gradientIndex={isGuest ? null : avatarColorIndex(user?.id)} size={30} />
               <span className="user-profile-name">{userName}</span>
             </button>
           )}
@@ -144,7 +145,7 @@ export default function RightHeader() {
             <div className="profile-dropdown-content">
               {/* 프로필 정보 헤더 */}
               <div className="profile-dropdown-header">
-                <Avatar src={userAvatar} name={userName} size={42} />
+                <Avatar src={userAvatar} name={userName} gradientIndex={isGuest ? null : avatarColorIndex(user?.id)} size={42} />
                 <div className="profile-dropdown-meta">
                   <span className="profile-meta-name" title={userName}>{userName}</span>
                   <span className="profile-meta-email" title={isGuest ? '로그인하고 보관함을 사용해보세요' : user?.email}>

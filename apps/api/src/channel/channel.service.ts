@@ -11,6 +11,7 @@ import { RateLimiter, supabaseRest } from '../listening/supabase-rest';
 import { ListeningService, VerifiedUser } from '../listening/listening.service';
 import { uploadedAvatarUrl } from '../account/avatar-storage';
 import { handleFormatProblem, normalizeHandle } from '../account/handle';
+import { avatarColorIndex } from '../account/avatar-color';
 
 const ANONYMOUS_AUTHOR = '익명의 리스너';
 const CACHE_TTL_MS = 60_000;
@@ -40,6 +41,8 @@ export interface Channel {
   handle: string;
   nickname: string;
   avatarUrl: string | null;
+  /** 프로필 이미지가 없을 때 기본 아바타 색 번호 (계정마다 고정) */
+  avatarColor: number | null;
   joinedAt: string | null;
   stats: {
     playlists: number;
@@ -56,6 +59,7 @@ export interface ChannelUser {
   handle: string;
   nickname: string;
   avatarUrl: string | null;
+  avatarColor: number | null;
 }
 
 export interface FollowState {
@@ -171,6 +175,7 @@ export class ChannelService {
       handle: profile.handle,
       nickname,
       avatarUrl: uploadedAvatarUrl(profile.avatar_url),
+      avatarColor: avatarColorIndex(profile.id),
       joinedAt: profile.created_at || null,
       stats: {
         playlists: playlists.length,
@@ -352,6 +357,7 @@ export class ChannelService {
         handle: p.handle,
         nickname: p.username || '리스너',
         avatarUrl: uploadedAvatarUrl(p.avatar_url),
+        avatarColor: avatarColorIndex(p.id),
       });
     }
     return users;

@@ -25,9 +25,13 @@ function getGradientIndex(name = '') {
 // 그라디언트마다 대표 색 (가운데 색). 채널 배경처럼 이 아바타와 어울리는 한 가지 색이 필요할 때 쓴다
 const GRADIENT_KEY_COLORS = ['#ff8e53', '#9c88ff', '#ff7675', '#4facfe'];
 
-/** 프로필 이미지가 없을 때 이 이름의 기본 아바타 대표 색 */
-export function avatarFallbackColor(name = '') {
-  return GRADIENT_KEY_COLORS[getGradientIndex(name)];
+/**
+ * 프로필 이미지가 없을 때 기본 아바타 대표 색.
+ * index(계정마다 고정된 색 번호)가 있으면 그것을, 없으면 이름으로 정한다.
+ */
+export function avatarFallbackColor(name = '', index = null) {
+  const i = Number.isInteger(index) ? index % GRADIENT_KEY_COLORS.length : getGradientIndex(name);
+  return GRADIENT_KEY_COLORS[i];
 }
 
 export default function Avatar({
@@ -44,7 +48,10 @@ export default function Avatar({
     setError(false);
   }, [src]);
 
-  const idx = gradientIndex !== null ? gradientIndex : getGradientIndex(name);
+  // gradientIndex: 계정마다 고정된 색 번호 (utils/avatarColor.js). 없으면(비회원·익명) 이름으로 정한다
+  const idx = Number.isInteger(gradientIndex)
+    ? gradientIndex % THREE_COLOR_GRADIENTS.length
+    : getGradientIndex(name);
   const avatarBackground = THREE_COLOR_GRADIENTS[idx];
 
   const containerStyle = {

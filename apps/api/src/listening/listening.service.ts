@@ -1,4 +1,5 @@
 import { uploadedAvatarUrl } from '../account/avatar-storage';
+import { avatarColorIndex } from '../account/avatar-color';
 import { Injectable, Logger } from '@nestjs/common';
 import { ChartService } from '../chart/chart.service';
 import { activeOccasions } from '../chart/season';
@@ -951,6 +952,11 @@ export class ListeningService {
             pl.author === ANONYMOUS_AUTHOR
               ? null
               : authors.get(pl.user_id || '')?.handle || null,
+          // 기본 아바타 색 (계정마다 고정). 익명이면 작성자를 짐작할 수 없게 보내지 않는다
+          authorColor:
+            pl.author === ANONYMOUS_AUTHOR
+              ? null
+              : avatarColorIndex(pl.user_id),
           cover: pl.cover_url || null,
           ownerId: pl.user_id || null,
           anonymous: pl.author === ANONYMOUS_AUTHOR,

@@ -93,8 +93,8 @@ function useChannelScroll(pageRef, bannerRef, sentinelRef, enabled) {
  * 채널 머리 배경색: 프로필 이미지의 대표 색을 어두운 한 가지 톤으로 (이미지가 없거나 읽지 못하면
  * 기본 아바타의 대표 색). 밝기를 고정해 어떤 이미지여도 이름·핸들이 잘 읽힌다.
  */
-function useChannelTone(avatarUrl, nickname) {
-  const fallback = toneFromHex(avatarFallbackColor(nickname));
+function useChannelTone(avatarUrl, nickname, avatarColor) {
+  const fallback = toneFromHex(avatarFallbackColor(nickname, avatarColor));
   const [imageTone, setImageTone] = useState(null);
 
   useEffect(() => {
@@ -225,7 +225,7 @@ function ChannelUserList({ handle, kind, onNavigate }) {
       {users.map((u, i) => (
         <li key={u.handle} className="channel-user-row" style={{ '--enter-i': Math.min(i, 9) }}>
           <button type="button" className="channel-user-link" onClick={() => { onNavigate?.(); navigate(channelPath(u.handle)); }}>
-            <Avatar src={u.avatarUrl} name={u.nickname} size={44} />
+            <Avatar src={u.avatarUrl} name={u.nickname} gradientIndex={u.avatarColor} size={44} />
             <span className="channel-user-text">
               <span className="channel-user-name">{u.nickname}</span>
               <span className="channel-user-handle">@{u.handle}</span>
@@ -279,7 +279,7 @@ export default function ChannelPage({ handle }) {
   const sentinelRef = useRef(null);
   const ready = Boolean(data && !data.notFound);
   const stuck = useChannelScroll(pageRef, bannerRef, sentinelRef, ready);
-  const tone = useChannelTone(data?.avatarUrl || null, data?.nickname || '');
+  const tone = useChannelTone(data?.avatarUrl || null, data?.nickname || '', data?.avatarColor ?? null);
 
   const hasPlayer = Boolean(currentTrack);
   const isMine = Boolean(data?.viewer?.isSelf || (myHandle && data?.handle && myHandle === data.handle));
@@ -289,6 +289,7 @@ export default function ChannelPage({ handle }) {
       ...pl,
       authorAvatar: data.avatarUrl,
       authorHandle: data.handle,
+      authorColor: data.avatarColor,
     }));
     if (sort === 'popular') {
       list.sort((a, b) => (b.likeCount - a.likeCount) || (b.trackCount - a.trackCount));
@@ -355,7 +356,7 @@ export default function ChannelPage({ handle }) {
         >
           <ChannelHeroBackdrop tone={tone} />
           <div className="channel-identity">
-          <Avatar src={data.avatarUrl} name={data.nickname} size={160} className="channel-avatar" />
+          <Avatar src={data.avatarUrl} name={data.nickname} gradientIndex={data.avatarColor} size={160} className="channel-avatar" />
           <div className="channel-identity-text">
             <h1 className="channel-name" title={data.nickname}>{data.nickname}</h1>
             <p className="channel-sub">
@@ -395,7 +396,7 @@ export default function ChannelPage({ handle }) {
         <div className={`channel-tabbar ${stuck ? 'is-stuck' : ''}`}>
           <div className="channel-tabbar-inner">
             <div className="channel-tabbar-identity" aria-hidden={!stuck}>
-              <Avatar src={data.avatarUrl} name={data.nickname} size={28} />
+              <Avatar src={data.avatarUrl} name={data.nickname} gradientIndex={data.avatarColor} size={28} />
               <span className="channel-tabbar-name">{data.nickname}</span>
             </div>
             <div className="channel-tabs" role="tablist" aria-label="채널 메뉴">
