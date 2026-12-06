@@ -49,7 +49,7 @@ export function useChannel(handle) {
   });
 }
 
-/** 채널의 팔로워(kind='followers') 또는 팔로잉(kind='following') 목록 */
+/** 내 채널의 팔로워(kind='followers') 또는 팔로잉(kind='following') 목록 (본인만 볼 수 있음) */
 export function useChannelUsers(handle, kind, enabled = true) {
   return useQuery({
     queryKey: ['channel-users', handle, kind],
@@ -57,7 +57,9 @@ export function useChannelUsers(handle, kind, enabled = true) {
     staleTime: 1000 * 30,
     queryFn: async () => {
       const body = await readJson(
-        await fetch(`${API_BASE}/api/channels/${encodeURIComponent(handle)}/${kind}`),
+        await fetch(`${API_BASE}/api/channels/${encodeURIComponent(handle)}/${kind}`, {
+          headers: await optionalAuthHeaders(),
+        }),
       );
       return body.users || [];
     },
@@ -85,11 +87,9 @@ export function useFollowChannel(handle) {
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData(queryKey);
       if (previous && !previous.notFound) {
-        const delta = follow === Boolean(previous.viewer?.following) ? 0 : follow ? 1 : -1;
         queryClient.setQueryData(queryKey, {
           ...previous,
           viewer: { ...(previous.viewer || {}), following: follow },
-          stats: { ...previous.stats, followers: Math.max(0, (previous.stats?.followers || 0) + delta) },
         });
       }
       return { previous };
@@ -103,11 +103,9 @@ export function useFollowChannel(handle) {
         queryClient.setQueryData(queryKey, {
           ...current,
           viewer: { ...(current.viewer || {}), following: body.following },
-          stats: { ...current.stats, followers: body.followers },
         });
       }
-      queryClient.invalidateQueries({ queryKey: ['channel-users', handle] });
-      // 내 채널의 팔로잉 수·목록도 바뀌었다
+      // 내 채널의 팔로잉 수·목록이 바뀌었다
       queryClient.invalidateQueries({ queryKey: ['channel'], predicate: (q) => q.queryKey[1] !== handle });
       queryClient.invalidateQueries({ queryKey: ['channel-users'], predicate: (q) => q.queryKey[1] !== handle });
       queryClient.invalidateQueries({ queryKey: ['home-recommendations'], refetchType: 'none' });

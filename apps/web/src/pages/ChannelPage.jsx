@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Link2, Pencil, Home, ListMusic, Heart, Music, CalendarDays, UserPlus, UserCheck, Users } from 'lucide-react';
+import { Link2, Pencil, Home, ListMusic, Heart, Music, CalendarDays, UserPlus, UserCheck, UserMinus, Users } from 'lucide-react';
 import { useAudio } from '../contexts/AudioContext';
-import { Avatar, Button } from '../components/ui';
+import { Avatar, Button, Modal } from '../components/ui';
 import SharedPlaylistCard from '../components/home/SharedPlaylistCard';
 import { useChannel, useChannelUsers, useFollowChannel, channelUrl, channelPath } from '../hooks/useChannel';
 import { useHandle } from '../hooks/useHandle';
@@ -28,8 +28,6 @@ const joinedLabel = (iso) => {
 
 const TABS = [
   { id: 'playlists', label: '플레이리스트' },
-  { id: 'followers', label: '팔로워' },
-  { id: 'following', label: '팔로잉' },
   { id: 'about', label: '정보' },
 ];
 
@@ -120,7 +118,6 @@ function ChannelSkeleton() {
             <div className="channel-skel channel-skel--sub" />
             <div className="channel-actions">
               <div className="channel-skel channel-skel--button" />
-              <div className="channel-skel channel-skel--button" />
             </div>
           </div>
         </div>
@@ -147,7 +144,12 @@ function ChannelSkeleton() {
   );
 }
 
-/** 팔로우 버튼: 팔로우 중이면 '팔로잉', 올려 두면 '팔로우 취소'로 바뀐다 */
+const FOLLOW_LABELS = ['팔로우', '팔로잉', '팔로우 취소'];
+
+/**
+ * 팔로우 버튼: 팔로우 중이면 '팔로잉', 올려 두면 '팔로우 취소'.
+ * 세 문구를 같은 칸에 겹쳐 두고 하나만 보이게 해서, 글자가 바뀌어도 버튼 크기가 그대로다.
+ */
 function FollowButton({ handle, following }) {
   const { showToast } = useAudio();
   const { isMember, setFollow, isPending } = useFollowChannel(handle);
@@ -162,45 +164,40 @@ function FollowButton({ handle, following }) {
     const next = !following;
     try {
       await setFollow(next);
+      // 팔로우 직후에는 마우스가 버튼 위에 있어도 '팔로우 취소'가 바로 뜨지 않게 한다
+      setHover(false);
       if (next) showToast(`@${handle} 채널을 팔로우합니다`);
     } catch (error) {
       showToast(error.message || '요청을 처리하지 못했습니다.');
     }
   };
 
-  if (following) {
-    return (
-      <Button
-        variant="secondary"
-        size="sm"
-        className="channel-follow-btn is-following"
-        leadingIcon={<UserCheck size={14} />}
-        onClick={toggle}
-        onMouseEnter={() => setHover(true)}
-        onMouseLeave={() => setHover(false)}
-        aria-pressed="true"
-        aria-label={`@${handle} 팔로우 취소`}
-      >
-        {hover ? '팔로우 취소' : '팔로잉'}
-      </Button>
-    );
-  }
+  const label = !following ? FOLLOW_LABELS[0] : hover ? FOLLOW_LABELS[2] : FOLLOW_LABELS[1];
+  const Icon = !following ? UserPlus : hover ? UserMinus : UserCheck;
+
   return (
     <Button
-      variant="primary"
+      variant={following ? 'secondary' : 'primary'}
       size="sm"
-      className="channel-follow-btn"
-      leadingIcon={<UserPlus size={14} />}
+      className={`channel-follow-btn ${following ? 'is-following' : ''}`}
+      leadingIcon={<Icon size={14} />}
       onClick={toggle}
-      aria-pressed="false"
+      onMouseEnter={() => following && setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      aria-pressed={following}
+      aria-label={following ? `@${handle} 팔로우 취소` : `@${handle} 팔로우`}
     >
-      팔로우
+      <span className="channel-follow-labels">
+        {FOLLOW_LABELS.map((text) => (
+          <span key={text} className={text === label ? 'is-visible' : ''} aria-hidden="true">{text}</span>
+        ))}
+      </span>
     </Button>
   );
 }
 
 /** 팔로워·팔로잉 목록: 누르면 그 사람의 채널로 간다 */
-function ChannelUserList({ handle, kind, isMine }) {
+function ChannelUserList({ handle, kind, onNavigate }) {
   const navigate = useNavigate();
   const { data: users, isLoading, isError } = useChannelUsers(handle, kind);
 
@@ -219,15 +216,15 @@ function ChannelUserList({ handle, kind, isMine }) {
   if (isError) return <p className="acct-empty">목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>;
   if (!users?.length) {
     const empty = kind === 'followers'
-      ? (isMine ? '아직 나를 팔로우하는 리스너가 없습니다. 채널 링크를 공유해 보세요.' : '아직 팔로워가 없습니다.')
-      : (isMine ? '아직 팔로우한 채널이 없습니다. 마음에 드는 플레이리스트의 작성자를 눌러 팔로우해 보세요.' : '아직 팔로우한 채널이 없습니다.');
+      ? '아직 나를 팔로우하는 리스너가 없습니다. 채널 링크를 공유해 보세요.'
+      : '아직 팔로우한 채널이 없습니다. 마음에 드는 플레이리스트의 작성자를 눌러 팔로우해 보세요.';
     return <p className="acct-empty">{empty}</p>;
   }
   return (
     <ul className="channel-user-list">
       {users.map((u, i) => (
         <li key={u.handle} className="channel-user-row" style={{ '--enter-i': Math.min(i, 9) }}>
-          <button type="button" className="channel-user-link" onClick={() => navigate(channelPath(u.handle))}>
+          <button type="button" className="channel-user-link" onClick={() => { onNavigate?.(); navigate(channelPath(u.handle)); }}>
             <Avatar src={u.avatarUrl} name={u.nickname} size={44} />
             <span className="channel-user-text">
               <span className="channel-user-name">{u.nickname}</span>
@@ -240,6 +237,34 @@ function ChannelUserList({ handle, kind, isMine }) {
   );
 }
 
+const FOLLOW_KINDS = [
+  { id: 'followers', label: '팔로워' },
+  { id: 'following', label: '팔로잉' },
+];
+
+/** 내 채널에서만 여는 팔로워·팔로잉 목록 */
+function FollowListModal({ handle, kind, onKindChange, onClose, stats }) {
+  return (
+    <Modal isOpen={Boolean(kind)} onClose={onClose} title="팔로우" size="md" className="channel-follow-modal">
+      <div className="channel-sort channel-follow-switch" role="tablist" aria-label="팔로워·팔로잉">
+        {FOLLOW_KINDS.map((k) => (
+          <button
+            key={k.id}
+            type="button"
+            role="tab"
+            aria-selected={kind === k.id}
+            className={`channel-sort-btn ${kind === k.id ? 'is-active' : ''}`}
+            onClick={() => onKindChange(k.id)}
+          >
+            {k.label} {(stats?.[k.id] || 0).toLocaleString()}
+          </button>
+        ))}
+      </div>
+      {kind && <ChannelUserList key={kind} handle={handle} kind={kind} onNavigate={onClose} />}
+    </Modal>
+  );
+}
+
 /** 채널 = sofar.app/@handle 공개 프로필 (헤더 뒤까지 번지는 프로필 배경 + 헤더 아래에 붙는 탭 바) */
 export default function ChannelPage({ handle }) {
   const navigate = useNavigate();
@@ -248,6 +273,7 @@ export default function ChannelPage({ handle }) {
   const { data, isLoading, isError } = useChannel(handle);
   const [tab, setTab] = useState('playlists');
   const [sort, setSort] = useState('recent');
+  const [followList, setFollowList] = useState(null);
   const pageRef = useRef(null);
   const bannerRef = useRef(null);
   const sentinelRef = useRef(null);
@@ -343,14 +369,19 @@ export default function ChannelPage({ handle }) {
             <h1 className="channel-name" title={data.nickname}>{data.nickname}</h1>
             <p className="channel-sub">
               <span className="channel-handle">@{data.handle}</span>
-              <span aria-hidden="true">·</span>
-              <button type="button" className="channel-sub-link" onClick={() => selectTab('followers')}>
-                팔로워 <strong>{(data.stats.followers || 0).toLocaleString()}</strong>
-              </button>
-              <span aria-hidden="true">·</span>
-              <button type="button" className="channel-sub-link" onClick={() => selectTab('following')}>
-                팔로잉 <strong>{(data.stats.following || 0).toLocaleString()}</strong>
-              </button>
+              {/* 팔로워·팔로잉은 내 채널에서만 보인다 */}
+              {isMine && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <button type="button" className="channel-sub-link" onClick={() => setFollowList('followers')}>
+                    팔로워 <strong>{(data.stats.followers || 0).toLocaleString()}</strong>
+                  </button>
+                  <span aria-hidden="true">·</span>
+                  <button type="button" className="channel-sub-link" onClick={() => setFollowList('following')}>
+                    팔로잉 <strong>{(data.stats.following || 0).toLocaleString()}</strong>
+                  </button>
+                </>
+              )}
               <span aria-hidden="true">·</span>
               <span>플레이리스트 {data.stats.playlists.toLocaleString()}개</span>
               <span aria-hidden="true">·</span>
@@ -363,9 +394,6 @@ export default function ChannelPage({ handle }) {
                   프로필 편집
                 </Button>
               )}
-              <Button variant="secondary" size="sm" leadingIcon={<Link2 size={14} />} onClick={copyLink}>
-                링크 복사
-              </Button>
             </div>
           </div>
           </div>
@@ -451,15 +479,6 @@ export default function ChannelPage({ handle }) {
               </p>
             )}
           </section>
-        ) : tab === 'followers' || tab === 'following' ? (
-          <section
-            id={`channel-panel-${tab}`}
-            role="tabpanel"
-            aria-labelledby={`channel-tab-${tab}`}
-            className="channel-panel"
-          >
-            <ChannelUserList key={tab} handle={data.handle} kind={tab} isMine={isMine} />
-          </section>
         ) : (
           <section
             id="channel-panel-about"
@@ -471,7 +490,9 @@ export default function ChannelPage({ handle }) {
               <li><ListMusic size={16} aria-hidden="true" /><strong>{data.stats.playlists.toLocaleString()}</strong><span>공개 플레이리스트</span></li>
               <li><Music size={16} aria-hidden="true" /><strong>{data.stats.tracks.toLocaleString()}</strong><span>담긴 곡</span></li>
               <li><Heart size={16} aria-hidden="true" /><strong>{data.stats.likes.toLocaleString()}</strong><span>받은 좋아요</span></li>
-              <li><Users size={16} aria-hidden="true" /><strong>{(data.stats.followers || 0).toLocaleString()}</strong><span>팔로워</span></li>
+              {isMine && (
+                <li><Users size={16} aria-hidden="true" /><strong>{(data.stats.followers || 0).toLocaleString()}</strong><span>팔로워</span></li>
+              )}
               {joined && (
                 <li><CalendarDays size={16} aria-hidden="true" /><strong>{joined}</strong><span>가입</span></li>
               )}
@@ -485,6 +506,15 @@ export default function ChannelPage({ handle }) {
           </section>
         )}
       </div>
+      {isMine && (
+        <FollowListModal
+          handle={data.handle}
+          kind={followList}
+          onKindChange={setFollowList}
+          onClose={() => setFollowList(null)}
+          stats={data.stats}
+        />
+      )}
     </div>
   );
 }

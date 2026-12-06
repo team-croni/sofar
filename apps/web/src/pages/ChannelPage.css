@@ -567,14 +567,43 @@ html.reduce-motion .channel-about-stats li {
   border-radius: 4px;
 }
 
-/* 팔로우 버튼: 글자가 바뀌어도('팔로잉' ↔ '팔로우 취소') 폭이 흔들리지 않게 */
-.channel-follow-btn {
-  min-width: 104px;
+/*
+ * 팔로우 버튼: '팔로우' · '팔로잉' · '팔로우 취소'를 같은 칸에 겹쳐 두고 하나만 보인다.
+ * 칸 너비가 가장 긴 문구에 맞춰지므로 상태가 바뀌거나 올려 둘 때 버튼 크기가 변하지 않는다.
+ */
+.channel-follow-labels {
+  display: inline-grid;
+}
+
+.channel-follow-labels > span {
+  grid-area: 1 / 1;
+  text-align: center;
+  visibility: hidden;
+}
+
+.channel-follow-labels > span.is-visible {
+  visibility: visible;
 }
 
 .channel-follow-btn.is-following:hover {
   color: var(--error);
   border-color: rgba(var(--error-rgb), 0.4);
+}
+
+/* 내 채널의 팔로워·팔로잉 목록 (모달) */
+.channel-follow-switch {
+  margin: 0 0 1rem;
+  padding-left: 0;
+}
+
+.channel-follow-modal .channel-user-list {
+  grid-template-columns: 1fr;
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+}
+
+.channel-follow-modal .acct-empty {
+  margin: 1.5rem 0;
 }
 
 /* 팔로워·팔로잉 목록 */

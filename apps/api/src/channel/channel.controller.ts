@@ -48,6 +48,7 @@ export class ChannelController {
   /**
    * 공개 채널: GET /api/channels/:handle (로그인 없이 볼 수 있음)
    * 로그인 상태면 viewer: { following, isSelf }를 함께 돌려준다.
+   * 팔로워·팔로잉 수는 채널 주인에게만 보여 준다.
    */
   @Get(':handle')
   async getChannel(
@@ -59,24 +60,40 @@ export class ChannelController {
     const channel = await this.channelService.getChannel(handle);
     const user = await this.listening.resolveUser(authorization);
     const viewer = await this.channelService.getViewerState(handle, user);
-    return { success: true, ...channel, viewer };
+    if (viewer?.isSelf) return { success: true, ...channel, viewer };
+    const {
+      followers: _followers,
+      following: _following,
+      ...stats
+    } = channel.stats;
+    return { success: true, ...channel, stats, viewer };
   }
 
   @Get(':handle/followers')
-  async followers(@Param('handle') handle: string, @Req() req: ReqLike) {
+  async followers(
+    @Param('handle') handle: string,
+    @Req() req: ReqLike,
+    @Headers('authorization') authorization?: string,
+  ) {
     this.guard(req);
+    const user = await this.requireUser(authorization);
     return {
       success: true,
-      users: await this.channelService.getFollowers(handle),
+      users: await this.channelService.getFollowers(handle, user),
     };
   }
 
   @Get(':handle/following')
-  async following(@Param('handle') handle: string, @Req() req: ReqLike) {
+  async following(
+    @Param('handle') handle: string,
+    @Req() req: ReqLike,
+    @Headers('authorization') authorization?: string,
+  ) {
     this.guard(req);
+    const user = await this.requireUser(authorization);
     return {
       success: true,
-      users: await this.channelService.getFollowing(handle),
+      users: await this.channelService.getFollowing(handle, user),
     };
   }
 

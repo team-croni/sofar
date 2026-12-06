@@ -60,7 +60,6 @@ export interface ChannelUser {
 
 export interface FollowState {
   following: boolean;
-  followers: number;
 }
 
 type ProfileRow = {
@@ -247,13 +246,25 @@ export class ChannelService {
     this.forgetUser(user.id);
     this.listening.invalidateRecommendations(user.id, null);
 
-    const stats = await this.loadFollowStats(target.id);
-    return { following: follow, followers: stats.followers };
+    return { following: follow };
   }
 
-  /** 이 채널을 팔로우하는 사람 (최근 순) */
-  async getFollowers(input: string): Promise<ChannelUser[]> {
+  /**
+   * 팔로워·팔로잉 목록은 채널 주인만 볼 수 있다.
+   * 다른 사람에게는 있는지조차 알리지 않도록 없는 채널과 같은 404로 답한다.
+   */
+  private async loadOwnProfile(input: string, user: VerifiedUser) {
     const profile = await this.loadProfile(normalizeHandle(input));
+    if (profile.id !== user.id) throw this.notFound();
+    return profile;
+  }
+
+  /** 내 채널을 팔로우하는 사람 (최근 순, 본인만) */
+  async getFollowers(
+    input: string,
+    user: VerifiedUser,
+  ): Promise<ChannelUser[]> {
+    const profile = await this.loadOwnProfile(input, user);
     const rows = await supabaseRest<Array<{ follower_id: string }>>(
       `channel_follows?followee_id=eq.${encodeURIComponent(profile.id)}` +
         `&select=follower_id&order=created_at.desc&limit=${FOLLOW_LIST_LIMIT}`,
@@ -261,9 +272,12 @@ export class ChannelService {
     return this.loadUsers((rows.data || []).map((r) => r.follower_id));
   }
 
-  /** 이 채널이 팔로우하는 사람 (최근 순) */
-  async getFollowing(input: string): Promise<ChannelUser[]> {
-    const profile = await this.loadProfile(normalizeHandle(input));
+  /** 내가 팔로우하는 채널 (최근 순, 본인만) */
+  async getFollowing(
+    input: string,
+    user: VerifiedUser,
+  ): Promise<ChannelUser[]> {
+    const profile = await this.loadOwnProfile(input, user);
     const rows = await supabaseRest<Array<{ followee_id: string }>>(
       `channel_follows?follower_id=eq.${encodeURIComponent(profile.id)}` +
         `&select=followee_id&order=created_at.desc&limit=${FOLLOW_LIST_LIMIT}`,
