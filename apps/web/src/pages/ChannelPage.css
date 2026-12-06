@@ -52,26 +52,17 @@
   transform: translate3d(0, var(--ch-parallax, 0px), 0);
   opacity: var(--ch-hero-fade, 1);
   will-change: transform, opacity;
+  /* 프로필에서 뽑은 한 가지 톤 (JS가 --ch-tone을 정한다). 이미지 색을 읽으면 부드럽게 바뀐다 */
+  background-color: var(--ch-tone, oklch(0.3 0 0));
+  transition: background-color 0.6s ease;
 }
 
-/* 프로필 이미지가 있으면 크게 흐려서 은은한 색으로 */
-.channel-hero-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  filter: blur(80px) saturate(1.5) brightness(0.7);
-  transform: scale(1.4);
-  opacity: 0.85;
-}
-
-/* 없으면 핸들마다 다른 색 (LP판 기본색과 같은 OKLCH 톤) */
-.channel-hero-gradient {
-  width: 100%;
-  height: 100%;
-  background:
-    radial-gradient(50% 70% at 18% 35%, oklch(0.55 0.11 var(--ch-hue)) 0%, transparent 70%),
-    radial-gradient(45% 65% at 80% 30%, oklch(0.45 0.1 calc(var(--ch-hue) + 50)) 0%, transparent 70%),
-    linear-gradient(180deg, oklch(0.36 0.07 var(--ch-hue)) 0%, oklch(0.24 0.04 var(--ch-hue)) 100%);
+/* 위는 톤 그대로, 아래로 갈수록 살짝 어둡게 해 프로필 글자 뒤 대비를 높인다 */
+.channel-hero-media::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.28) 100%);
 }
 
 /* 프로필 ─────────────────────────── */

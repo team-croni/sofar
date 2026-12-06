@@ -6,7 +6,8 @@ import { Avatar, Button, Modal } from '../components/ui';
 import SharedPlaylistCard from '../components/home/SharedPlaylistCard';
 import { useChannel, useChannelUsers, useFollowChannel, channelPath } from '../hooks/useChannel';
 import { useHandle } from '../hooks/useHandle';
-import { vinylHueFromSeed } from '../utils/vinylColor';
+import { avatarFallbackColor } from '../components/ui/Avatar';
+import { toneFromHex, toneFromImage } from '../utils/channelTone';
 import { relativeTime, fullDate } from '../utils/relativeTime';
 import './AccountPages.css';
 import './ChannelPage.css';
@@ -88,17 +89,35 @@ function useChannelScroll(pageRef, bannerRef, sentinelRef, enabled) {
   return stuck;
 }
 
-/** 프로필 뒤 배경: 프로필 이미지를 크게 흐리거나(없으면 핸들별 색), 아래로 갈수록 페이지 배경에 녹아든다 */
-function ChannelHeroBackdrop({ channel }) {
+/**
+ * 채널 머리 배경색: 프로필 이미지의 대표 색을 어두운 한 가지 톤으로 (이미지가 없거나 읽지 못하면
+ * 기본 아바타의 대표 색). 밝기를 고정해 어떤 이미지여도 이름·핸들이 잘 읽힌다.
+ */
+function useChannelTone(avatarUrl, nickname) {
+  const fallback = toneFromHex(avatarFallbackColor(nickname));
+  const [imageTone, setImageTone] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    setImageTone(null);
+    toneFromImage(avatarUrl).then((tone) => {
+      if (alive) setImageTone(tone);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [avatarUrl]);
+
+  // 이미지가 있으면 색을 읽기 전까지는 무채색으로 두었다가 부드럽게 바꾼다 (다른 색이 잠깐 비치지 않게)
+  if (avatarUrl) return imageTone || 'oklch(0.3 0 0)';
+  return fallback;
+}
+
+/** 프로필 뒤 배경: 한 가지 톤이 아래로 갈수록 페이지 배경에 녹아든다 */
+function ChannelHeroBackdrop({ tone }) {
   return (
     <div className="channel-hero-backdrop" aria-hidden="true">
-      <div className="channel-hero-media">
-        {channel.avatarUrl ? (
-          <img src={channel.avatarUrl} alt="" className="channel-hero-img" draggable={false} />
-        ) : (
-          <div className="channel-hero-gradient" />
-        )}
-      </div>
+      <div className="channel-hero-media" style={{ '--ch-tone': tone }} />
     </div>
   );
 }
@@ -260,6 +279,7 @@ export default function ChannelPage({ handle }) {
   const sentinelRef = useRef(null);
   const ready = Boolean(data && !data.notFound);
   const stuck = useChannelScroll(pageRef, bannerRef, sentinelRef, ready);
+  const tone = useChannelTone(data?.avatarUrl || null, data?.nickname || '');
 
   const hasPlayer = Boolean(currentTrack);
   const isMine = Boolean(data?.viewer?.isSelf || (myHandle && data?.handle && myHandle === data.handle));
@@ -332,9 +352,8 @@ export default function ChannelPage({ handle }) {
         <section
           ref={bannerRef}
           className="channel-hero"
-          style={{ '--ch-hue': vinylHueFromSeed(data.handle) }}
         >
-          <ChannelHeroBackdrop channel={data} />
+          <ChannelHeroBackdrop tone={tone} />
           <div className="channel-identity">
           <Avatar src={data.avatarUrl} name={data.nickname} size={160} className="channel-avatar" />
           <div className="channel-identity-text">

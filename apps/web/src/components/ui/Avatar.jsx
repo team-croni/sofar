@@ -22,6 +22,14 @@ function getGradientIndex(name = '') {
   return Math.abs(hash) % THREE_COLOR_GRADIENTS.length;
 }
 
+// 그라디언트마다 대표 색 (가운데 색). 채널 배경처럼 이 아바타와 어울리는 한 가지 색이 필요할 때 쓴다
+const GRADIENT_KEY_COLORS = ['#ff8e53', '#9c88ff', '#ff7675', '#4facfe'];
+
+/** 프로필 이미지가 없을 때 이 이름의 기본 아바타 대표 색 */
+export function avatarFallbackColor(name = '') {
+  return GRADIENT_KEY_COLORS[getGradientIndex(name)];
+}
+
 export default function Avatar({
   src = null,
   name = '',
