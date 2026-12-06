@@ -5,6 +5,7 @@ import { useHomeRecommendations } from '../../hooks/useHomeRecommendations';
 import { markNextPlayAttribution } from '../../utils/listeningTelemetry';
 import { isShareablePlaylistId, copyPlaylistShareUrl } from '../../utils/shareLink';
 import { sendNotInterested } from '../../utils/playlistSignals';
+import { usePlaylistLikeCounts } from '../../hooks/usePlaylistLikeCounts';
 import PlaylistCard from '../playlist/PlaylistCard';
 import SharedPlaylistCard from './SharedPlaylistCard';
 import { useShelfImpression } from './ForYouSection';
@@ -67,6 +68,11 @@ export default function RecommendedPlaylistsSection() {
       .map((id) => byId.get(id))
       .filter((item) => item?.playlist && !hiddenIds.has(item.id));
   }, [items, shelves, hiddenIds]);
+
+  // 좋아요 수는 추천 응답(서버에서 몇 분 캐시)이 아니라 따로 바로 받아 온다.
+  // 누가 좋아요를 누르면 사이드바처럼 카드에도 곧바로 반영되게 (누른 사람은 PlaylistSignalsBar가 이 값을 새로 받게 한다)
+  const liveLikeCounts = usePlaylistLikeCounts(listenerItems.map((item) => item.playlist.id));
+  const likeCountOf = (playlist) => liveLikeCounts[String(playlist.id)] ?? playlist.likeCount ?? 0;
 
   // 로딩 중에는 추천 탭을 그대로 두고, 받았는데 비어 있으면 탭을 숨긴다
   const tabs = TABS.filter((tab) => {
@@ -209,7 +215,7 @@ export default function RecommendedPlaylistsSection() {
       <PlaylistCard
         key={item.id}
         playlist={item.playlist}
-        likeCount={item.playlist.likeCount || 0}
+        likeCount={likeCountOf(item.playlist)}
         isActive={isActive(item.playlist)}
         onOpen={() => openListenerPlaylist(item, position)}
         menuOptions={listenerMenu(item, position)}

@@ -6,6 +6,7 @@ import { Avatar, Button, Modal } from '../components/ui';
 import SharedPlaylistCard from '../components/home/SharedPlaylistCard';
 import { useChannel, useChannelUsers, useFollowChannel, channelPath } from '../hooks/useChannel';
 import { useHandle } from '../hooks/useHandle';
+import { usePlaylistLikeCounts } from '../hooks/usePlaylistLikeCounts';
 import { avatarFallbackColor } from '../components/ui/Avatar';
 import { toneFromHex, toneFromImage } from '../utils/channelTone';
 import { relativeTime, fullDate } from '../utils/relativeTime';
@@ -284,9 +285,13 @@ export default function ChannelPage({ handle }) {
   const hasPlayer = Boolean(currentTrack);
   const isMine = Boolean(data?.viewer?.isSelf || (myHandle && data?.handle && myHandle === data.handle));
 
+  // 좋아요 수는 채널 응답(서버 60초 캐시) 대신 바로 받아 온 값을 쓴다
+  const liveLikeCounts = usePlaylistLikeCounts((data?.playlists || []).map((pl) => pl.id));
+
   const playlists = useMemo(() => {
     const list = (data?.playlists || []).map((pl) => ({
       ...pl,
+      likeCount: liveLikeCounts[String(pl.id)] ?? pl.likeCount ?? 0,
       authorAvatar: data.avatarUrl,
       authorHandle: data.handle,
       authorColor: data.avatarColor,
@@ -295,7 +300,7 @@ export default function ChannelPage({ handle }) {
       list.sort((a, b) => (b.likeCount - a.likeCount) || (b.trackCount - a.trackCount));
     }
     return list;
-  }, [data, sort]);
+  }, [data, sort, liveLikeCounts]);
 
   const playPlaylist = (pl) => {
     if (!pl.tracks?.length) {
