@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAudio } from '../../contexts/AudioContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../contexts/AuthContext';
-import { Trash2, Plus, ChevronLeft, Music, MoreVertical, MoreHorizontal, Pencil, ListPlus, ListMusic, Search, Home, Headphones, Share2, Link2, Play, Shuffle, TvMinimal, LayoutGrid, Loader2 } from 'lucide-react';
+import { Trash2, Plus, ChevronLeft, Music, MoreVertical, MoreHorizontal, Pencil, ListPlus, ListMusic, Search, Home, Headphones, Share2, Play, Shuffle, TvMinimal, LayoutGrid, Loader2 } from 'lucide-react';
 
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -1284,12 +1284,6 @@ export default function PlaylistManager() {
     }
   };
 
-  const handleCopyPlaylistLink = async (playlistId, e) => {
-    if (e) e.stopPropagation();
-    const ok = await copyPlaylistShareUrl(playlistId);
-    showToast(ok ? '공유 링크가 복사되었습니다.' : '링크를 복사하지 못했습니다.');
-  };
-
   // knownCount: 열어 둔 플레이리스트처럼 미리보기보다 정확한 곡 수를 알 때 넘긴다
   const handleToggleSharePlaylist = async (pl, e, knownCount = 0) => {
     if (e) e.stopPropagation();
@@ -1545,8 +1539,6 @@ export default function PlaylistManager() {
     ? (!activeSharedPlaylist.isChartContext ? activeSharedPlaylist.id : null)
     : selectedPlaylistId;
   const detailOwnPlaylist = playlists.find(p => String(p.id) === String(detailShareId));
-  const canCopyDetailLink = isShareablePlaylistId(detailShareId)
-    && (detailOwnPlaylist ? !!detailOwnPlaylist.is_public : !!activeSharedPlaylist);
 
   const playlistDetailDropdownOptions = [
     {
@@ -1586,13 +1578,6 @@ export default function PlaylistManager() {
         icon: <Share2 size={15} />,
         className: detailOwnPlaylist.is_public ? 'shared-option' : '',
         onClick: (e) => handleToggleSharePlaylist(detailOwnPlaylist, e, getCurrentDetailTracks().length)
-      }
-    ] : []),
-    ...(canCopyDetailLink ? [
-      {
-        label: '링크 복사',
-        icon: <Link2 size={15} />,
-        onClick: (e) => handleCopyPlaylistLink(detailShareId, e)
       }
     ] : []),
     ...(!isReadOnlyShared ? [
@@ -2250,13 +2235,6 @@ export default function PlaylistManager() {
                               icon: <Share2 size={14} />,
                               className: pl.is_public ? 'shared-option' : '',
                               onClick: (e) => handleToggleSharePlaylist(pl, e)
-                            }
-                          ] : []),
-                          ...(pl.is_public && isShareablePlaylistId(pl.id) ? [
-                            {
-                              label: '링크 복사',
-                              icon: <Link2 size={14} />,
-                              onClick: (e) => handleCopyPlaylistLink(pl.id, e)
                             }
                           ] : []),
                           {
