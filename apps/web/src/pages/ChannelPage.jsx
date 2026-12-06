@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Link2, Pencil, Home, ListMusic, Heart, Music, CalendarDays, UserPlus, UserCheck, UserMinus, Users } from 'lucide-react';
+import { Pencil, Home, ListMusic, Heart, Music, CalendarDays, UserPlus, UserMinus, Users } from 'lucide-react';
 import { useAudio } from '../contexts/AudioContext';
 import { Avatar, Button, Modal } from '../components/ui';
 import SharedPlaylistCard from '../components/home/SharedPlaylistCard';
-import { useChannel, useChannelUsers, useFollowChannel, channelUrl, channelPath } from '../hooks/useChannel';
+import { useChannel, useChannelUsers, useFollowChannel, channelPath } from '../hooks/useChannel';
 import { useHandle } from '../hooks/useHandle';
 import { vinylHueFromSeed } from '../utils/vinylColor';
 import { relativeTime, fullDate } from '../utils/relativeTime';
@@ -144,16 +144,10 @@ function ChannelSkeleton() {
   );
 }
 
-const FOLLOW_LABELS = ['팔로우', '팔로잉', '팔로우 취소'];
-
-/**
- * 팔로우 버튼: 팔로우 중이면 '팔로잉', 올려 두면 '팔로우 취소'.
- * 세 문구를 같은 칸에 겹쳐 두고 하나만 보이게 해서, 글자가 바뀌어도 버튼 크기가 그대로다.
- */
+/** 팔로우 버튼: 팔로우 중이면 '팔로우 취소'로 보여, 누르면 바로 취소된다 */
 function FollowButton({ handle, following }) {
   const { showToast } = useAudio();
   const { isMember, setFollow, isPending } = useFollowChannel(handle);
-  const [hover, setHover] = useState(false);
 
   const toggle = async () => {
     if (!isMember) {
@@ -164,34 +158,21 @@ function FollowButton({ handle, following }) {
     const next = !following;
     try {
       await setFollow(next);
-      // 팔로우 직후에는 마우스가 버튼 위에 있어도 '팔로우 취소'가 바로 뜨지 않게 한다
-      setHover(false);
-      if (next) showToast(`@${handle} 채널을 팔로우합니다`);
+      showToast(next ? `@${handle} 채널을 팔로우합니다` : `@${handle} 채널 팔로우를 취소했습니다`);
     } catch (error) {
       showToast(error.message || '요청을 처리하지 못했습니다.');
     }
   };
 
-  const label = !following ? FOLLOW_LABELS[0] : hover ? FOLLOW_LABELS[2] : FOLLOW_LABELS[1];
-  const Icon = !following ? UserPlus : hover ? UserMinus : UserCheck;
-
   return (
     <Button
       variant={following ? 'secondary' : 'primary'}
       size="sm"
-      className={`channel-follow-btn ${following ? 'is-following' : ''}`}
-      leadingIcon={<Icon size={14} />}
+      leadingIcon={following ? <UserMinus size={14} /> : <UserPlus size={14} />}
       onClick={toggle}
-      onMouseEnter={() => following && setHover(true)}
-      onMouseLeave={() => setHover(false)}
       aria-pressed={following}
-      aria-label={following ? `@${handle} 팔로우 취소` : `@${handle} 팔로우`}
     >
-      <span className="channel-follow-labels">
-        {FOLLOW_LABELS.map((text) => (
-          <span key={text} className={text === label ? 'is-visible' : ''} aria-hidden="true">{text}</span>
-        ))}
-      </span>
+      {following ? '팔로우 취소' : '팔로우'}
     </Button>
   );
 }
@@ -294,15 +275,6 @@ export default function ChannelPage({ handle }) {
     }
     return list;
   }, [data, sort]);
-
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(channelUrl(data.handle));
-      showToast('채널 링크를 복사했습니다');
-    } catch {
-      showToast('링크를 복사하지 못했습니다');
-    }
-  };
 
   const playPlaylist = (pl) => {
     if (!pl.tracks?.length) {
@@ -497,12 +469,6 @@ export default function ChannelPage({ handle }) {
                 <li><CalendarDays size={16} aria-hidden="true" /><strong>{joined}</strong><span>가입</span></li>
               )}
             </ul>
-            <div className="channel-about-link">
-              <span className="channel-about-url">{channelUrl(data.handle).replace(/^https?:\/\//, '')}</span>
-              <Button variant="secondary" size="sm" leadingIcon={<Link2 size={14} />} onClick={copyLink}>
-                링크 복사
-              </Button>
-            </div>
           </section>
         )}
       </div>

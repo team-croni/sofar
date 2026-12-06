@@ -181,6 +181,8 @@
 .channel-tabbar-inner {
   display: flex;
   align-items: center;
+  /* 양옆을 살짝 들여, 탭 글자와 정렬 버튼이 바 끝에 붙어 보이지 않게 한다 */
+  padding: 0 0.5rem;
   /* 간격은 gap 대신 각 요소 여백으로 준다 (숨은 작은 프로필 뒤에 간격이 남지 않게) */
   gap: 0;
   height: 52px;
@@ -368,25 +370,6 @@
   color: var(--text-secondary);
 }
 
-.channel-about-link {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.85rem 1.1rem;
-  border: 1px solid var(--border-cozy);
-  border-radius: 14px;
-}
-
-.channel-about-url {
-  min-width: 0;
-  font-size: 0.875rem;
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* 불러오는 중 · 없는 채널 ─────────── */
 .channel-skel {
   border-radius: 8px;
@@ -565,29 +548,6 @@ html.reduce-motion .channel-about-stats li {
   outline: 2px solid var(--border-active);
   outline-offset: 2px;
   border-radius: 4px;
-}
-
-/*
- * 팔로우 버튼: '팔로우' · '팔로잉' · '팔로우 취소'를 같은 칸에 겹쳐 두고 하나만 보인다.
- * 칸 너비가 가장 긴 문구에 맞춰지므로 상태가 바뀌거나 올려 둘 때 버튼 크기가 변하지 않는다.
- */
-.channel-follow-labels {
-  display: inline-grid;
-}
-
-.channel-follow-labels > span {
-  grid-area: 1 / 1;
-  text-align: center;
-  visibility: hidden;
-}
-
-.channel-follow-labels > span.is-visible {
-  visibility: visible;
-}
-
-.channel-follow-btn.is-following:hover {
-  color: var(--error);
-  border-color: rgba(var(--error-rgb), 0.4);
 }
 
 /* 내 채널의 팔로워·팔로잉 목록 (모달) */
