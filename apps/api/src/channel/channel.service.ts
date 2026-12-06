@@ -104,12 +104,21 @@ export class ChannelService {
 
   constructor(private readonly listening: ListeningService) {}
 
-  async getChannel(input: string): Promise<Channel> {
+  /**
+   * viewerId가 채널 주인이면 캐시를 건너뛴다. 프로필(이미지·닉네임)은 웹이 Supabase에 바로 저장해
+   * 서버가 바뀐 줄 모르므로, 본인은 방금 바꾼 내용을 곧바로 봐야 한다. 다른 사람은 최대 60초 늦게 본다.
+   */
+  async getChannel(input: string, viewerId?: string | null): Promise<Channel> {
     const handle = normalizeHandle(input);
     if (handleFormatProblem(handle)) throw this.notFound();
 
     const cached = this.cache.get(handle);
-    if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.value;
+    if (
+      cached &&
+      Date.now() - cached.at < CACHE_TTL_MS &&
+      !(viewerId && cached.userId === viewerId)
+    )
+      return cached.value;
 
     const profile = await this.loadProfile(handle);
 

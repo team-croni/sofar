@@ -57,8 +57,8 @@ export class ChannelController {
     @Headers('authorization') authorization?: string,
   ) {
     this.guard(req);
-    const channel = await this.channelService.getChannel(handle);
     const user = await this.listening.resolveUser(authorization);
+    const channel = await this.channelService.getChannel(handle, user?.id);
     const viewer = await this.channelService.getViewerState(handle, user);
     if (viewer?.isSelf) return { success: true, ...channel, viewer };
     const {
