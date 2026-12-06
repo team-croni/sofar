@@ -1,10 +1,23 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { supabaseRest } from '../listening/supabase-rest';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { RateLimiter, supabaseRest } from '../listening/supabase-rest';
+import { ListeningService, VerifiedUser } from '../listening/listening.service';
 import { uploadedAvatarUrl } from '../account/avatar-storage';
 import { handleFormatProblem, normalizeHandle } from '../account/handle';
 
 const ANONYMOUS_AUTHOR = '익명의 리스너';
 const CACHE_TTL_MS = 60_000;
+/** 한 사람이 팔로우할 수 있는 채널 수 (스팸 계정이 무더기로 팔로우하는 것을 막는다) */
+const MAX_FOLLOWING = 2000;
+/** 팔로워·팔로잉 목록 한 번에 보여 주는 수 */
+const FOLLOW_LIST_LIMIT = 100;
 
 export interface ChannelPlaylist {
   id: string;
@@ -28,8 +41,26 @@ export interface Channel {
   nickname: string;
   avatarUrl: string | null;
   joinedAt: string | null;
-  stats: { playlists: number; tracks: number; likes: number };
+  stats: {
+    playlists: number;
+    tracks: number;
+    likes: number;
+    followers: number;
+    following: number;
+  };
   playlists: ChannelPlaylist[];
+}
+
+/** 팔로워·팔로잉 목록의 한 사람 (공개 프로필 정보만) */
+export interface ChannelUser {
+  handle: string;
+  nickname: string;
+  avatarUrl: string | null;
+}
+
+export interface FollowState {
+  following: boolean;
+  followers: number;
 }
 
 type ProfileRow = {
@@ -65,7 +96,14 @@ type PlaylistRow = {
 @Injectable()
 export class ChannelService {
   private readonly logger = new Logger(ChannelService.name);
-  private readonly cache = new Map<string, { at: number; value: Channel }>();
+  private readonly cache = new Map<
+    string,
+    { at: number; value: Channel; userId: string }
+  >();
+  // 팔로우·언팔로우를 반복해 숫자를 흔들거나 알림을 남발하지 못하게 (계정당 분당 30회)
+  private readonly followLimiter = new RateLimiter(30, 60_000);
+
+  constructor(private readonly listening: ListeningService) {}
 
   async getChannel(input: string): Promise<Channel> {
     const handle = normalizeHandle(input);
@@ -74,12 +112,7 @@ export class ChannelService {
     const cached = this.cache.get(handle);
     if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.value;
 
-    const profileRes = await supabaseRest<ProfileRow[]>(
-      `profiles?handle=eq.${encodeURIComponent(handle)}&select=id,username,handle,avatar_url,preferences,created_at&limit=1`,
-    );
-    const profile = profileRes.data?.[0];
-    if (!profile) throw this.notFound();
-    if (await this.isBanned(profile.id)) throw this.notFound();
+    const profile = await this.loadProfile(handle);
 
     // '공유 플레이리스트에 닉네임 표시'를 끈 사람의 플레이리스트는 채널에 묶어 보여 주지 않는다
     const showOnChannel = profile.preferences?.showNicknameOnShared !== false;
@@ -96,7 +129,10 @@ export class ChannelService {
     const visible = playlistRows.filter(
       (pl) => pl.author !== ANONYMOUS_AUTHOR && (pl.tracks?.length ?? 0) > 0,
     );
-    const likeCounts = await this.loadLikeCounts(visible.map((pl) => pl.id));
+    const [likeCounts, follow] = await Promise.all([
+      this.loadLikeCounts(visible.map((pl) => pl.id)),
+      this.loadFollowStats(profile.id),
+    ]);
     const nickname = profile.username || '리스너';
 
     const playlists: ChannelPlaylist[] = visible.map((pl) => {
@@ -132,12 +168,183 @@ export class ChannelService {
         playlists: playlists.length,
         tracks: playlists.reduce((sum, pl) => sum + pl.trackCount, 0),
         likes: playlists.reduce((sum, pl) => sum + pl.likeCount, 0),
+        followers: follow.followers,
+        following: follow.following,
       },
       playlists,
     };
     if (this.cache.size > 2000) this.cache.clear();
-    this.cache.set(handle, { at: Date.now(), value });
+    this.cache.set(handle, { at: Date.now(), value, userId: profile.id });
     return value;
+  }
+
+  /** 보는 사람 기준 상태: 이 채널을 팔로우하고 있는지, 내 채널인지 */
+  async getViewerState(
+    input: string,
+    user: VerifiedUser | null,
+  ): Promise<{ following: boolean; isSelf: boolean } | null> {
+    if (!user) return null;
+    const handle = normalizeHandle(input);
+    // 바로 앞에서 getChannel이 캐시에 넣어 둔 주인 ID를 쓰면 프로필·정지 확인을 다시 하지 않아도 된다
+    const ownerId =
+      this.cache.get(handle)?.userId ?? (await this.loadProfile(handle)).id;
+    if (ownerId === user.id) return { following: false, isSelf: true };
+    return {
+      following: await this.isFollowing(user.id, ownerId),
+      isSelf: false,
+    };
+  }
+
+  // ── 팔로우 ──────────────────────────────────────────────
+
+  async setFollow(
+    input: string,
+    user: VerifiedUser,
+    follow: boolean,
+  ): Promise<FollowState> {
+    if (!this.followLimiter.allow(user.id)) {
+      throw new HttpException(
+        '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    const handle = normalizeHandle(input);
+    if (handleFormatProblem(handle)) throw this.notFound();
+    const target = await this.loadProfile(handle);
+    if (target.id === user.id) {
+      throw new BadRequestException('내 채널은 팔로우할 수 없습니다.');
+    }
+
+    const pair = `follower_id=eq.${encodeURIComponent(user.id)}&followee_id=eq.${encodeURIComponent(target.id)}`;
+    if (follow) {
+      if (!(await this.isFollowing(user.id, target.id))) {
+        const mine = await this.loadFollowStats(user.id);
+        if (mine.following >= MAX_FOLLOWING) {
+          throw new BadRequestException(
+            `채널은 ${MAX_FOLLOWING.toLocaleString()}개까지 팔로우할 수 있습니다.`,
+          );
+        }
+        const res = await supabaseRest('channel_follows', {
+          method: 'POST',
+          headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+          body: JSON.stringify({
+            follower_id: user.id,
+            followee_id: target.id,
+          }),
+        });
+        if (!res.ok) this.saveFailed(res.error);
+      }
+    } else {
+      const res = await supabaseRest(`channel_follows?${pair}`, {
+        method: 'DELETE',
+        headers: { Prefer: 'return=minimal' },
+      });
+      if (!res.ok) this.saveFailed(res.error);
+    }
+
+    // 두 채널의 숫자가 바뀌었고, 내 추천(팔로우한 채널 우선)도 다시 계산해야 한다
+    this.forgetUser(target.id);
+    this.forgetUser(user.id);
+    this.listening.invalidateRecommendations(user.id, null);
+
+    const stats = await this.loadFollowStats(target.id);
+    return { following: follow, followers: stats.followers };
+  }
+
+  /** 이 채널을 팔로우하는 사람 (최근 순) */
+  async getFollowers(input: string): Promise<ChannelUser[]> {
+    const profile = await this.loadProfile(normalizeHandle(input));
+    const rows = await supabaseRest<Array<{ follower_id: string }>>(
+      `channel_follows?followee_id=eq.${encodeURIComponent(profile.id)}` +
+        `&select=follower_id&order=created_at.desc&limit=${FOLLOW_LIST_LIMIT}`,
+    );
+    return this.loadUsers((rows.data || []).map((r) => r.follower_id));
+  }
+
+  /** 이 채널이 팔로우하는 사람 (최근 순) */
+  async getFollowing(input: string): Promise<ChannelUser[]> {
+    const profile = await this.loadProfile(normalizeHandle(input));
+    const rows = await supabaseRest<Array<{ followee_id: string }>>(
+      `channel_follows?follower_id=eq.${encodeURIComponent(profile.id)}` +
+        `&select=followee_id&order=created_at.desc&limit=${FOLLOW_LIST_LIMIT}`,
+    );
+    return this.loadUsers((rows.data || []).map((r) => r.followee_id));
+  }
+
+  private async loadProfile(handle: string): Promise<ProfileRow> {
+    if (handleFormatProblem(handle)) throw this.notFound();
+    const profileRes = await supabaseRest<ProfileRow[]>(
+      `profiles?handle=eq.${encodeURIComponent(handle)}&select=id,username,handle,avatar_url,preferences,created_at&limit=1`,
+    );
+    const profile = profileRes.data?.[0];
+    if (!profile) throw this.notFound();
+    if (await this.isBanned(profile.id)) throw this.notFound();
+    return profile;
+  }
+
+  private async isFollowing(followerId: string, followeeId: string) {
+    const res = await supabaseRest<Array<{ follower_id: string }>>(
+      `channel_follows?follower_id=eq.${encodeURIComponent(followerId)}` +
+        `&followee_id=eq.${encodeURIComponent(followeeId)}&select=follower_id&limit=1`,
+    );
+    return (res.data?.length ?? 0) > 0;
+  }
+
+  /** 팔로워·팔로잉 수. 테이블이 아직 없는 DB(SQL 실행 전)에서는 0 */
+  private async loadFollowStats(
+    userId: string,
+  ): Promise<{ followers: number; following: number }> {
+    const res = await supabaseRest<
+      Array<{ followers: number | string; following: number | string }>
+    >('rpc/get_channel_follow_stats', {
+      method: 'POST',
+      body: JSON.stringify({ target: userId }),
+    });
+    const row = res.data?.[0];
+    return {
+      followers: Number(row?.followers ?? 0) || 0,
+      following: Number(row?.following ?? 0) || 0,
+    };
+  }
+
+  /** 목록에 보여 줄 공개 프로필. 핸들이 없는 계정은 채널이 없으므로 뺀다. 순서는 ids 순서 그대로 */
+  private async loadUsers(ids: string[]): Promise<ChannelUser[]> {
+    if (ids.length === 0) return [];
+    const res = await supabaseRest<
+      Array<{
+        id: string;
+        username?: string | null;
+        handle?: string | null;
+        avatar_url?: string | null;
+      }>
+    >(
+      `profiles?id=in.(${ids.map(encodeURIComponent).join(',')})&select=id,username,handle,avatar_url`,
+    );
+    const byId = new Map((res.data || []).map((p) => [p.id, p]));
+    const users: ChannelUser[] = [];
+    for (const id of ids) {
+      const p = byId.get(id);
+      if (!p?.handle) continue;
+      users.push({
+        handle: p.handle,
+        nickname: p.username || '리스너',
+        avatarUrl: uploadedAvatarUrl(p.avatar_url),
+      });
+    }
+    return users;
+  }
+
+  private forgetUser(userId: string) {
+    for (const [key, entry] of this.cache) {
+      if (entry.userId === userId) this.cache.delete(key);
+    }
+  }
+
+  private saveFailed(error?: string): never {
+    this.logger.warn(`[Channel] follow save failed: ${error || 'unknown'}`);
+    throw new ServiceUnavailableException(
+      '저장하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+    );
   }
 
   private notFound() {

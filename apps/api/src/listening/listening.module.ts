@@ -11,5 +11,6 @@ import { AdminGuard } from '../admin/admin.guard';
   imports: [ChartModule],
   controllers: [ListeningController, SignalsController],
   providers: [ListeningService, SignalsService, LtrTrainerService, AdminGuard],
+  exports: [ListeningService],
 })
 export class ListeningModule {}

@@ -137,6 +137,17 @@ export class AccountService {
         `/rest/v1/recommendation_events?user_id=eq.${id}`,
         true,
       );
+      // 채널 팔로우 (내가 팔로우한 것, 나를 팔로우한 것)
+      await del(
+        'channel_follows (follower)',
+        `/rest/v1/channel_follows?follower_id=eq.${id}`,
+        true,
+      );
+      await del(
+        'channel_follows (followee)',
+        `/rest/v1/channel_follows?followee_id=eq.${id}`,
+        true,
+      );
       // 플레이리스트 반응·조회·공유 유입·관심 없음 (좋아요·응원은 auth 계정 삭제 시 함께 지워진다)
       const viewer = encodeURIComponent(`u:${userId}`);
       await del(
