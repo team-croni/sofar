@@ -19,7 +19,6 @@ import { extractMetadataWithLocalLLM, cleanYoutubeMetadata, searchYoutube, fetch
 import { durationCache } from '../../utils/durationCache';
 import { extractTracksFromDragData, handleTrackDragStart, isInteractiveDragTarget, createCustomDragGhost } from '../../utils/dragUtils';
 import { isMatchTrack } from '../../utils/trackUtils';
-import { isShareablePlaylistId, copyPlaylistShareUrl } from '../../utils/shareLink';
 import { Button, Logo, Dropdown } from '../ui';
 import './PlaylistManager.css';
 
@@ -1299,10 +1298,7 @@ export default function PlaylistManager() {
         is_public: nextPublicState,
       });
       if (nextPublicState) {
-        const copied = isShareablePlaylistId(pl.id) && await copyPlaylistShareUrl(pl.id);
-        showToast(copied
-          ? `'${pl.title}' 플레이리스트를 공유했습니다. 링크가 복사되었습니다.`
-          : `'${pl.title}' 플레이리스트가 공유 플레이리스트에 등록되었습니다.`);
+        showToast(`'${pl.title}' 플레이리스트를 공유했습니다.`);
       } else {
         showToast(`'${pl.title}' 공유가 해제되었습니다.`);
       }
