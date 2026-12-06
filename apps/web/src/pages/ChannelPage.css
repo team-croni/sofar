@@ -430,8 +430,16 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 0.75rem;
-  margin-top: 1rem;
+  /* 채널 페이지는 배너가 헤더 뒤까지 번지도록 위 여백이 0이라, 배너가 없는 이 화면은 헤더 높이만큼 직접 내린다 */
+  margin-top: calc(var(--ch-header) + 1.5rem);
+  max-width: 560px;
   padding: 2.25rem;
+}
+
+.channel-missing-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
 }
 
 .channel-missing-title {

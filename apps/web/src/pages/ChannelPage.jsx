@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Pencil, Home, ListMusic, Heart, Music, CalendarDays, UserPlus, UserMinus, Users } from 'lucide-react';
+import { Pencil, Home, RotateCw, ListMusic, Heart, Music, CalendarDays, UserPlus, UserMinus, Users } from 'lucide-react';
 import { useAudio } from '../contexts/AudioContext';
 import { Avatar, Button, Modal } from '../components/ui';
 import SharedPlaylistCard from '../components/home/SharedPlaylistCard';
@@ -270,7 +270,7 @@ export default function ChannelPage({ handle }) {
   const navigate = useNavigate();
   const { currentTrack, playTrack, addToQueue, setPlayingSource, showToast } = useAudio();
   const { handle: myHandle } = useHandle();
-  const { data, isLoading, isError } = useChannel(handle);
+  const { data, isLoading, isError, refetch, isFetching } = useChannel(handle);
   const [tab, setTab] = useState('playlists');
   const [sort, setSort] = useState('recent');
   const [followList, setFollowList] = useState(null);
@@ -329,9 +329,16 @@ export default function ChannelPage({ handle }) {
               ? `@${handle} 핸들을 쓰는 리스너가 없거나, 핸들이 바뀌었을 수 있습니다.`
               : '잠시 후 다시 시도해 주세요.'}
           </p>
-          <Button variant="secondary" size="sm" leadingIcon={<Home size={15} />} onClick={() => navigate('/')}>
-            홈으로
-          </Button>
+          <div className="channel-missing-actions">
+            {!data?.notFound && (
+              <Button variant="primary" size="sm" leadingIcon={<RotateCw size={15} />} loading={isFetching} onClick={() => refetch()}>
+                다시 시도
+              </Button>
+            )}
+            <Button variant="secondary" size="sm" leadingIcon={<Home size={15} />} onClick={() => navigate('/')}>
+              홈으로
+            </Button>
+          </div>
         </section>
       </div>
     );
