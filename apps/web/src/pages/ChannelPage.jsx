@@ -381,10 +381,7 @@ export default function ChannelPage({ handle }) {
                   </button>
                 </>
               )}
-              <span aria-hidden="true">·</span>
-              <span>플레이리스트 {data.stats.playlists.toLocaleString()}개</span>
-              <span aria-hidden="true">·</span>
-              <span>받은 좋아요 {data.stats.likes.toLocaleString()}</span>
+              {/* 플레이리스트·받은 좋아요 수는 '정보' 탭에서 보여 준다 */}
             </p>
             <div className="channel-actions">
               {!isMine && <FollowButton handle={data.handle} following={Boolean(data.viewer?.following)} />}
