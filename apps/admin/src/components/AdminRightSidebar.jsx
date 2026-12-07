@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { Button, Input, Modal, YoutubeIcon } from './ui';
 import { useAdmin } from '../context/AdminContext';
-import { setDragGhost } from '../utils/dragUtils';
+import { setDragGhost, setYoutubeVideoDragData } from '../utils/dragUtils';
 import './AdminRightSidebar.css';
 import PageLoading from './PageLoading';
 
@@ -447,27 +447,33 @@ export default function AdminRightSidebar() {
       } catch (e) {}
 
       if (foundSongs.length === 0) {
-        const res = await fetch(
-          `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&limit=25`
-        );
-        if (res.ok) {
+        // 국내 검색이 비면 iTunes 한국 스토어(한국어 표기)를 먼저, 없으면 미국 스토어(해외 곡) 순으로 찾음
+        const fetchItunes = async (params) => {
+          const res = await fetch(
+            `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&limit=25&${params}`
+          );
+          if (!res.ok) return [];
           const json = await res.json();
-          if (json.results && Array.isArray(json.results)) {
-            foundSongs = json.results.map((item) => {
-              const durationSec = item.trackTimeMillis ? Math.round(item.trackTimeMillis / 1000) : 0;
-              const rawArtwork = item.artworkUrl100 || '';
-              const artwork = rawArtwork ? rawArtwork.replace('100x100bb', '600x600bb') : '';
-              return {
-                id: item.trackId,
-                title: item.trackName || '제목 없음',
-                artist: item.artistName || '아티스트 없음',
-                album: item.collectionName || '',
-                durationSec,
-                artwork,
-              };
-            });
-          }
+          const list = Array.isArray(json.results) ? json.results : [];
+          return list.filter((item) => item.kind === 'song');
+        };
+        let itunesResults = await fetchItunes('entity=musicTrack&country=KR&lang=ko_kr').catch(() => []);
+        if (itunesResults.length === 0) {
+          itunesResults = await fetchItunes('entity=song').catch(() => []);
         }
+        foundSongs = itunesResults.map((item) => {
+          const durationSec = item.trackTimeMillis ? Math.round(item.trackTimeMillis / 1000) : 0;
+          const rawArtwork = item.artworkUrl100 || '';
+          const artwork = rawArtwork ? rawArtwork.replace('100x100bb', '600x600bb') : '';
+          return {
+            id: item.trackId,
+            title: item.trackName || '제목 없음',
+            artist: item.artistName || '아티스트 없음',
+            album: item.collectionName || '',
+            durationSec,
+            artwork,
+          };
+        });
       }
 
       setSongResults(foundSongs);
@@ -694,6 +700,7 @@ export default function AdminRightSidebar() {
                                   custom_title: song.title,
                                   custom_artist: song.artist,
                                   youtube_video_id: '',
+                                  thumbnail: song.artwork || '',
                                 },
                                 e,
                               )
@@ -794,17 +801,9 @@ export default function AdminRightSidebar() {
                       className="yt-result-card draggable-card"
                       draggable="true"
                       onClick={() => setSelectedDetail({ type: 'youtube', item: yt })}
+                      title="수록곡 위에 끌어다 놓으면 그 곡의 영상이 바뀝니다"
                       onDragStart={(e) => {
-                        const dragData = {
-                          type: 'sofar-track',
-                          custom_title: yt.custom_title,
-                          custom_artist: yt.custom_artist,
-                          youtube_video_id: yt.youtube_video_id,
-                          source: 'youtube',
-                        };
-                        e.dataTransfer.setData('application/json', JSON.stringify(dragData));
-                        e.dataTransfer.setData('text/plain', yt.youtube_video_id);
-                        e.dataTransfer.effectAllowed = 'copy';
+                        setYoutubeVideoDragData(e, yt);
                         setDragGhost(e, {
                           custom_title: yt.custom_title,
                           custom_artist: yt.custom_artist,
@@ -835,24 +834,6 @@ export default function AdminRightSidebar() {
                             e.stopPropagation();
                           }}
                         >
-                          {isEditorPage && (
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              onClick={(e) =>
-                                handleAddTrackToEditor(
-                                  {
-                                    custom_title: yt.custom_title,
-                                    custom_artist: yt.custom_artist,
-                                    youtube_video_id: yt.youtube_video_id,
-                                  },
-                                  e,
-                                )
-                              }
-                              title="큐레이션 수록곡으로 1-Click 추가"
-                              leadingIcon={<Plus size={14} />}
-                            />
-                          )}
                           <Button
                             variant="secondary"
                             size="sm"
@@ -1238,17 +1219,9 @@ export default function AdminRightSidebar() {
                           className="yt-result-card draggable-card"
                           draggable="true"
                           onClick={() => setSelectedDetail({ type: 'youtube', item: yt, fromSong: selectedDetail.item })}
+                          title="수록곡 위에 끌어다 놓으면 그 곡의 영상이 바뀝니다"
                           onDragStart={(e) => {
-                            const dragData = {
-                              type: 'sofar-track',
-                              custom_title: yt.custom_title,
-                              custom_artist: yt.custom_artist,
-                              youtube_video_id: yt.youtube_video_id,
-                              source: 'youtube',
-                            };
-                            e.dataTransfer.setData('application/json', JSON.stringify(dragData));
-                            e.dataTransfer.setData('text/plain', yt.youtube_video_id);
-                            e.dataTransfer.effectAllowed = 'copy';
+                            setYoutubeVideoDragData(e, yt);
                             setDragGhost(e, {
                               custom_title: yt.custom_title,
                               custom_artist: yt.custom_artist,

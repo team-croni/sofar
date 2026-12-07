@@ -47,3 +47,26 @@ export const setDragGhost = (e, track) => {
     }, 0);
   }
 };
+
+/**
+ * 유튜브 영상 카드 드래그 전용 MIME 타입.
+ * dragover 중에는 데이터를 읽을 수 없어 types 목록으로 유튜브 영상 드래그인지 구분한다.
+ * 유튜브 영상은 새 곡으로 추가하지 않고, 놓은 수록곡의 영상만 바꾼다.
+ */
+export const YOUTUBE_VIDEO_DRAG_TYPE = 'application/x-sofar-youtube-video';
+
+export const isYoutubeVideoDrag = (e) =>
+  Array.from(e?.dataTransfer?.types || []).includes(YOUTUBE_VIDEO_DRAG_TYPE);
+
+export const setYoutubeVideoDragData = (e, yt) => {
+  const data = JSON.stringify({
+    type: 'sofar-youtube-video',
+    youtube_video_id: yt.youtube_video_id,
+    custom_title: yt.custom_title || '',
+    custom_artist: yt.custom_artist || '',
+    thumbnail: yt.thumbnail || '',
+  });
+  e.dataTransfer.setData(YOUTUBE_VIDEO_DRAG_TYPE, data);
+  e.dataTransfer.setData('application/json', data);
+  e.dataTransfer.effectAllowed = 'copy';
+};

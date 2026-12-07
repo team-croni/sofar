@@ -2861,7 +2861,7 @@ export class ChartService implements OnModuleInit {
             'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
         },
       });
-      if (!res.ok) return [];
+      if (!res.ok) throw new Error(`bugs status ${res.status}`);
       const html = await res.text();
       const trMatches = [
         ...html.matchAll(/<tr[^>]*trackId="([0-9]+)"[\s\S]*?<\/tr>/gi),
@@ -2910,10 +2910,89 @@ export class ChartService implements OnModuleInit {
         })
         .filter((t) => t.custom_title && t.custom_artist);
 
-      return tracks;
+      if (tracks.length > 0) return tracks;
     } catch (err: any) {
-      this.logger.warn(`searchDomestic error: ${err?.message || err}`);
+      this.logger.warn(`searchDomestic(bugs) error: ${err?.message || err}`);
+    }
+    // 벅스 검색 페이지가 봇 차단(429)으로 비어 오는 경우가 있어 FLO 검색으로 대체
+    return this.fetchFloTracks(cleanQ || query);
+  }
+
+  /** "아이유 (IU)" · "AKMU (악뮤)"처럼 병기된 이름은 한글 쪽만 남겨 벅스 표기와 맞춤 */
+  private normalizeKoreanArtistName(name: string): string {
+    const m = name.match(/^(.+?)\s*\(([^()]+)\)$/);
+    if (!m) return name.trim();
+    const hasHangul = (s: string) => /[가-힣]/.test(s);
+    if (hasHangul(m[1]) && !hasHangul(m[2])) return m[1].trim();
+    if (!hasHangul(m[1]) && hasHangul(m[2])) return m[2].trim();
+    return name.trim();
+  }
+
+  /** FLO 공개 검색 API로 국내 음원 정식 메타데이터(한국어 곡명·아티스트·앨범·재생시간) 조회 */
+  private async fetchFloTracks(query: string): Promise<any[]> {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const url = `https://www.music-flo.com/api/search/v2/search?keyword=${encodeURIComponent(query)}&searchType=TRACK&sortType=ACCURACY&size=50&page=1`;
+      const res = await fetch(url, {
+        signal: ctrl.signal,
+        headers: {
+          Accept: 'application/json',
+          'User-Agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        },
+      });
+      if (!res.ok) return [];
+      const json: any = await res.json();
+      const groups: any[] = Array.isArray(json?.data?.list) ? json.data.list : [];
+      const items: any[] =
+        groups.find((g) => g?.type === 'TRACK')?.list || groups[0]?.list || [];
+
+      const pickImg = (imgList: any[] | undefined, size: number) => {
+        if (!Array.isArray(imgList) || imgList.length === 0) return '';
+        return (
+          imgList.find((i) => i?.size === size)?.url ||
+          imgList[imgList.length - 1]?.url ||
+          ''
+        );
+      };
+      const toSec = (playTime: string | undefined) => {
+        if (!playTime) return 0;
+        return playTime
+          .split(':')
+          .map((n) => Number(n) || 0)
+          .reduce((acc, n) => acc * 60 + n, 0);
+      };
+
+      return items
+        .map((item) => {
+          const rep = item?.representationArtist || item?.artistList?.[0] || {};
+          const artist = this.normalizeKoreanArtistName(String(rep.name || ''));
+          const title = String(item?.name || '').trim();
+          const thumbnail = pickImg(item?.album?.imgList, 500);
+          return {
+            id: `flo-${item?.id}`,
+            // artist_id는 벅스 아티스트 이미지 경로 계산에 쓰이므로 FLO 값은 넣지 않음
+            artist_id: null,
+            artist_image: pickImg(rep.imgList, 140) || null,
+            custom_title: title,
+            custom_artist: artist,
+            album: String(item?.album?.title || '').trim(),
+            genre: '가요',
+            thumbnail,
+            artwork: thumbnail,
+            durationSec: toSec(item?.playTime),
+            searchQuery: `${artist} ${title}`.trim(),
+            youtube_video_id: null,
+            source: 'domestic-search',
+          };
+        })
+        .filter((t) => t.custom_title && t.custom_artist);
+    } catch (err: any) {
+      this.logger.warn(`searchDomestic(flo) error: ${err?.message || err}`);
       return [];
+    } finally {
+      clearTimeout(timer);
     }
   }
 
