@@ -37,6 +37,50 @@ describe('youtube-match', () => {
       expect(isNonOriginalVersion(title, 'someone', '')).toBe(true);
     });
 
+    it('라디오 방송국 채널 영상은 제목에 live가 없어도 다른 버전으로 본다', () => {
+      expect(
+        isNonOriginalVersion(
+          `정승환 "비가 온다(It's Raining)" [온주완의 뮤직쇼]`,
+          'KBS KONG',
+          '',
+        ),
+      ).toBe(true);
+      expect(isNonOriginalVersion('아이유 - 좋은 날', 'MBC kpop', '')).toBe(
+        true,
+      );
+      expect(
+        isNonOriginalVersion('Radio - 노래', 'someone', 'radio 노래'),
+      ).toBe(false);
+    });
+
+    it.each([
+      "After You've Gone (넘쳐흘러) (By M.C The Max(엠씨더맥스))",
+      'Lemon (Originally Performed by 米津玄師)',
+      '좋은 날 (원곡: 아이유)',
+      'Shape of You (In the Style of Ed Sheeran)',
+    ])('원곡 가수를 따로 적은 커버·노래방 음원: %s', (title) => {
+      expect(isNonOriginalVersion(title, 'Release - Topic', '')).toBe(true);
+    });
+
+    it('붙여 쓴 방송국 채널명도 방송 영상으로 본다', () => {
+      expect(
+        isNonOriginalVersion(
+          '장윤정 - 어머나, Music Camp 20050212',
+          'MBCkpop',
+          '',
+        ),
+      ).toBe(true);
+    });
+
+    it('feat·prod 표기는 커버로 보지 않는다', () => {
+      expect(isNonOriginalVersion('너의 의미 (feat. 김창완)', 'x', '')).toBe(
+        false,
+      );
+      expect(isNonOriginalVersion('Song (Prod. by Someone)', 'x', '')).toBe(
+        false,
+      );
+    });
+
     it('원곡 제목은 다른 버전으로 보지 않는다', () => {
       expect(
         isNonOriginalVersion('NewJeans (뉴진스) - Hype Boy', 'K MUSIC', ''),
@@ -173,6 +217,101 @@ describe('youtube-match', () => {
         searchQuery: '예뻤어 DAY6',
       });
       expect(normal).toBeGreaterThan(long);
+    });
+
+    it('공식 아티스트 채널 MV는 원곡 길이가 같은 음원 업로드보다 뒤로 간다 (가사 싱크)', () => {
+      const mv = scoreAudioCandidate({
+        title: "AKMU - '손님 (The Guest)' M/V",
+        channel: 'AKMU',
+        badge: 'artist',
+        targetDurationSec: 215,
+        candidateDurationSec: 216,
+        searchQuery: '손님 악뮤',
+      });
+      const audio = scoreAudioCandidate({
+        title: 'AKMU (악뮤) - "손님 (The Guest)" Audio | K.A.C',
+        channel: 'K A C',
+        targetDurationSec: 215,
+        candidateDurationSec: 215,
+        searchQuery: '손님 악뮤',
+      });
+      expect(audio).toBeGreaterThan(mv);
+    });
+
+    it('소속사 채널의 가사 영상은 팬 업로드 가사 영상보다 앞선다', () => {
+      const label = scoreAudioCandidate({
+        title:
+          "정승환  '비가 온다' Lyrics Video ｜Jung Seung Hwan 'It's Raining'",
+        channel: '안테나 Antenna',
+        targetDurationSec: 213,
+        candidateDurationSec: 214,
+        searchQuery: '비가 온다 정승환',
+      });
+      const fan = scoreAudioCandidate({
+        title: '정승환 - 비가 온다 [가사]',
+        channel: '예쁜곰탱이^^',
+        targetDurationSec: 213,
+        candidateDurationSec: 213,
+        searchQuery: '비가 온다 정승환',
+      });
+      expect(label).toBeGreaterThan(fan);
+    });
+
+    it('다른 가수의 Topic 채널은 우대하지 않고, 같은 가수의 Topic 채널은 우대한다', () => {
+      const base = {
+        title: '비가 온다',
+        targetDurationSec: 213,
+        candidateDurationSec: 213,
+        searchQuery: '비가 온다 정승환',
+      };
+      const other = scoreAudioCandidate({ ...base, channel: '김대훈 - Topic' });
+      const same = scoreAudioCandidate({ ...base, channel: '정승환 - Topic' });
+      const fan = scoreAudioCandidate({
+        ...base,
+        title: '정승환 - 비가 온다 [가사]',
+        channel: '예쁜곰탱이^^',
+      });
+      expect(same).toBeGreaterThan(fan);
+      expect(fan).toBeGreaterThan(other);
+    });
+
+    it('원곡 가수를 (By …)로 적은 Topic 노래방 음원은 원곡 음원보다 뒤로 간다', () => {
+      const q = "After You've Gone M.C the MAX";
+      const karaoke = scoreAudioCandidate({
+        title: "After You've Gone (넘쳐흘러) (By M.C The Max(엠씨더맥스))",
+        channel: 'Release - Topic',
+        targetDurationSec: 247,
+        candidateDurationSec: 246,
+        searchQuery: q,
+      });
+      const audio = scoreAudioCandidate({
+        title:
+          "엠씨더맥스 (MC the MAX) - 넘쳐흘러 (After You've Gone) [MP3 Audio] [9th Album Circular]",
+        channel: 'Pineapple K-Music For You',
+        targetDurationSec: 247,
+        candidateDurationSec: 248,
+        searchQuery: q,
+      });
+      expect(audio).toBeGreaterThan(karaoke);
+    });
+
+    it('방송국 채널의 라디오 라이브는 일반 가사 영상보다 뒤로 간다', () => {
+      const radio = scoreAudioCandidate({
+        title: `정승환(Jung Seung Hwan) "비가 온다(It's Raining)"  [온주완의 뮤직쇼]`,
+        channel: 'KBS KONG',
+        badge: 'verified',
+        targetDurationSec: 213,
+        candidateDurationSec: 210,
+        searchQuery: '비가 온다 정승환',
+      });
+      const lyric = scoreAudioCandidate({
+        title: '정승환 - 비가 온다 [가사]',
+        channel: '예쁜곰탱이^^',
+        targetDurationSec: 213,
+        candidateDurationSec: 213,
+        searchQuery: '비가 온다 정승환',
+      });
+      expect(lyric).toBeGreaterThan(radio);
     });
   });
 

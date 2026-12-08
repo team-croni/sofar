@@ -1399,3 +1399,25 @@
 .feed-select {
   justify-content: center;
 }
+
+/* 유튜브 영상을 수록곡 위에 끌어 올렸을 때: 이 곡의 영상만 교체 */
+.track-item-card.video-drop-target {
+  outline: 2px solid var(--primary-warm, #d4a373);
+  outline-offset: -2px;
+}
+
+.video-drop-hint {
+  position: absolute;
+  top: 50%;
+  right: 56px;
+  transform: translateY(-50%);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--primary-warm, #d4a373);
+  color: #1a1a1a;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+  z-index: 20;
+  white-space: nowrap;
+}

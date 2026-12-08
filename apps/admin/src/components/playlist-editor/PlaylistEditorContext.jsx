@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAdmin } from '../../context/AdminContext';
 import { useToast } from '../../context/ToastContext';
 import { normalizeTheme, hasCustomTheme } from '@sofar/ui';
+import { isYoutubeVideoDrag, YOUTUBE_VIDEO_DRAG_TYPE } from '../../utils/dragUtils';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
@@ -87,6 +88,8 @@ export function PlaylistEditorProvider({ children }) {
   const [isDragOverDropZone, setIsDragOverDropZone] = useState(false);
   const [dropTargetIndex, setDropTargetIndex] = useState(null);
   const [draggingTrackIndex, setDraggingTrackIndex] = useState(null);
+  // 유튜브 영상을 끌어 올린 수록곡 인덱스 (놓으면 이 곡의 영상만 교체)
+  const [videoDropTrackIndex, setVideoDropTrackIndex] = useState(null);
   const draggingTrackIndexRef = React.useRef(null);
   const dropTargetIndexRef = React.useRef(null);
 
@@ -238,7 +241,29 @@ export function PlaylistEditorProvider({ children }) {
   };
 
   // 유튜브 비디오 ID 자동 매칭 헬퍼 (수동 매칭 DB 우선 확인 후 검색)
-  const autoMatchYoutubeVideoId = async (title, artist, trackId = null) => {
+  // 원곡 재생시간을 국내 음원 검색에서 찾음 (곡명·가수가 맞는 결과만 사용, 모르면 0)
+  const lookupOriginalDuration = async (title, artist, q) => {
+    const norm = (str) => (str || '').toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g, '').replace(/[^0-9a-z가-힣]/g, '');
+    const wantTitle = norm(title);
+    const wantArtist = norm(artist);
+    if (!wantTitle) return 0;
+    try {
+      const res = await fetch(`${API_BASE}/api/chart/search-domestic?q=${encodeURIComponent(q)}&limit=10`);
+      if (!res.ok) return 0;
+      const json = await res.json();
+      const list = Array.isArray(json?.data) ? json.data : [];
+      const hit = list.find((t) => {
+        if (!(t.durationSec > 0) || norm(t.custom_title) !== wantTitle) return false;
+        const a = norm(t.custom_artist);
+        return !wantArtist || a.includes(wantArtist) || wantArtist.includes(a);
+      });
+      return hit ? hit.durationSec : 0;
+    } catch (_) {
+      return 0;
+    }
+  };
+
+  const autoMatchYoutubeVideoId = async (title, artist, trackId = null, durationSec = 0) => {
     if (!title || !title.trim()) return null;
     try {
       const q = `${title.trim()} ${artist ? artist.trim() : ''}`.trim();
@@ -255,8 +280,10 @@ export function PlaylistEditorProvider({ children }) {
         }
       } catch (_) {}
 
-      // 2) 유튜브 검색 API 확인
-      const res = await fetch(`${API_BASE}/api/chart/search-youtube?q=${encodeURIComponent(q)}`);
+      // 2) 유튜브 검색 API 확인. 원곡 길이를 함께 보내 라이브·편집본처럼 길이가 다른 영상을 뒤로 미룸
+      const duration = durationSec > 0 ? durationSec : await lookupOriginalDuration(title, artist, q);
+      const durationParam = duration > 0 ? `&duration=${duration}` : '';
+      const res = await fetch(`${API_BASE}/api/chart/search-youtube?q=${encodeURIComponent(q)}${durationParam}`);
       const json = await res.json();
       if (json && json.success && Array.isArray(json.data) && json.data.length > 0) {
         return json.data[0].youtube_video_id || null;
@@ -312,14 +339,17 @@ export function PlaylistEditorProvider({ children }) {
         let vid = youtube_video_id || '';
         let itunesData = null;
         if (custom_title) {
-          itunesData = await autoMatchItunesMetadata(custom_title, custom_artist);
-          if (!vid) vid = await autoMatchYoutubeVideoId(custom_title, custom_artist);
+          // 검색 결과에 이미 앨범 커버가 있으면 iTunes로 다시 찾지 않음
+          if (!e.detail.thumbnail) {
+            itunesData = await autoMatchItunesMetadata(custom_title, custom_artist);
+          }
+          if (!vid) vid = await autoMatchYoutubeVideoId(custom_title, custom_artist, null, e.detail.durationSec || 0);
         }
         const newTrack = {
           id: `track-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
           custom_title: custom_title || itunesData?.custom_title || '무제',
           custom_artist: custom_artist || itunesData?.custom_artist || '알 수 없음',
-          thumbnail: itunesData?.thumbnail || e.detail.thumbnail || '',
+          thumbnail: e.detail.thumbnail || itunesData?.thumbnail || '',
           youtube_video_id: vid || '',
           is_confirmed: true,
         };
@@ -357,7 +387,7 @@ export function PlaylistEditorProvider({ children }) {
         if (!thumbnail) thumbnail = itunesData.thumbnail || '';
       }
       if (!vid) {
-        vid = await autoMatchYoutubeVideoId(title, artist);
+        vid = await autoMatchYoutubeVideoId(title, artist, null, item.durationSec || 0);
       }
     }
 
@@ -743,6 +773,16 @@ export function PlaylistEditorProvider({ children }) {
   const handleTrackDragOver = (e, idx) => {
     e.preventDefault();
     e.stopPropagation();
+
+    // 유튜브 영상은 끼워 넣지 않고 카드 자체를 대상으로 표시
+    if (isYoutubeVideoDrag(e)) {
+      e.dataTransfer.dropEffect = 'copy';
+      dropTargetIndexRef.current = null;
+      if (dropTargetIndex !== null) setDropTargetIndex(null);
+      if (videoDropTrackIndex !== idx) setVideoDropTrackIndex(idx);
+      return;
+    }
+
     e.dataTransfer.dropEffect = draggingTrackIndexRef.current !== null ? 'move' : 'copy';
 
     const rect = e.currentTarget.getBoundingClientRect();
@@ -753,10 +793,59 @@ export function PlaylistEditorProvider({ children }) {
     if (!isDragOverDropZone) setIsDragOverDropZone(true);
   };
 
+  // 유튜브 영상 카드를 수록곡 위에 놓으면 곡 정보는 그대로 두고 영상만 교체
+  const handleDropVideoOnTrack = (e, idx) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragOverDropZone(false);
+    setVideoDropTrackIndex(null);
+    setDropTargetIndex(null);
+    dropTargetIndexRef.current = null;
+
+    let data = null;
+    try {
+      data = JSON.parse(e.dataTransfer?.getData(YOUTUBE_VIDEO_DRAG_TYPE) || 'null');
+    } catch (_) {}
+    const vid = data?.youtube_video_id;
+    const target = formData.tracks[idx];
+    if (!vid || !target) return;
+    if (target.youtube_video_id === vid) {
+      showInfoToast(`'${target.custom_title}' 곡에 이미 연결된 영상입니다.`);
+      return;
+    }
+
+    const isYoutubeThumb = (url) => !url || /img\.youtube\.com|ytimg\.com/.test(url);
+    setFormData((prev) => ({
+      ...prev,
+      tracks: prev.tracks.map((t, i) =>
+        i === idx
+          ? {
+              ...t,
+              youtube_video_id: vid,
+              // 앨범 커버는 유지하고, 유튜브 썸네일을 쓰던 곡만 새 영상 썸네일로 바꿈
+              thumbnail: isYoutubeThumb(t.thumbnail)
+                ? data.thumbnail || `https://img.youtube.com/vi/${vid}/hqdefault.jpg`
+                : t.thumbnail,
+            }
+          : t,
+      ),
+    }));
+    showSuccessToast(`'${target.custom_title}' 곡의 영상을 바꿨습니다.`);
+  };
+
   const handleDropTrack = async (e, targetIdx = null) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragOverDropZone(false);
+    setVideoDropTrackIndex(null);
+
+    // 유튜브 영상을 빈 곳에 놓은 경우: 새 곡으로 만들지 않음
+    if (isYoutubeVideoDrag(e)) {
+      dropTargetIndexRef.current = null;
+      setDropTargetIndex(null);
+      showInfoToast('유튜브 영상은 수록곡 위에 놓아 주세요. 그 곡의 영상이 바뀝니다.');
+      return;
+    }
 
     const insertIdx = targetIdx !== null ? targetIdx : (dropTargetIndexRef.current !== null ? dropTargetIndexRef.current : dropTargetIndex);
     dropTargetIndexRef.current = null;
@@ -853,7 +942,7 @@ export function PlaylistEditorProvider({ children }) {
                 enrichedThumb = itunesData.thumbnail || '';
               }
               if (!enrichedVid) {
-                enrichedVid = await autoMatchYoutubeVideoId(title, artist, trackKeyId);
+                enrichedVid = await autoMatchYoutubeVideoId(title, artist, trackKeyId, data.durationSec || 0);
               }
               if (!enrichedThumb && enrichedVid) {
                 enrichedThumb = `https://img.youtube.com/vi/${enrichedVid}/hqdefault.jpg`;
@@ -1195,6 +1284,9 @@ export function PlaylistEditorProvider({ children }) {
     setDraggingTrackIndex: setDraggingTrackIndexWithRef,
     handleTrackDragOver,
     handleDropTrack,
+    videoDropTrackIndex,
+    setVideoDropTrackIndex,
+    handleDropVideoOnTrack,
   };
 
   return (

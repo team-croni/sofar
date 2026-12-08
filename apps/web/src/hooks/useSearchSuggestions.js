@@ -60,6 +60,7 @@ const normalize = (s) => (s || '').toLowerCase().replace(/\s+/g, ' ').trim();
  */
 function getBugsArtistImage(track, size = 130) {
   if (track?.source !== 'domestic-search') return null;
+  if (track.artist_image) return track.artist_image; // FLO 대체 검색 결과는 이미지 URL을 직접 가짐
   const id = Number(track.artist_id);
   if (!Number.isInteger(id) || id <= 0) return null;
   return `https://image.bugsm.co.kr/artist/images/${size}/${Math.floor(id / 100)}/${id}.jpg`;

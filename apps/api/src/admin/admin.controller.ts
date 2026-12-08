@@ -12,10 +12,14 @@ import {
 } from '@nestjs/common';
 import { AdminGuard } from './admin.guard';
 import { AdminService, CuratedPlaylistDto } from './admin.service';
+import { RematchChange, VideoRematchService } from './video-rematch';
 
 @Controller('admin')
 export class AdminController {
-  constructor(private readonly adminService: AdminService) {}
+  constructor(
+    private readonly adminService: AdminService,
+    private readonly videoRematchService: VideoRematchService,
+  ) {}
 
   /** API Key 유효성 검증 (프론트엔드 로그인용) */
   @Post('verify')
@@ -160,6 +164,27 @@ export class AdminController {
     };
   }> {
     const data = await this.adminService.getDashboardInsights();
+    return { success: true, data };
+  }
+
+  /** 큐레이션 수록곡 유튜브 영상 다시 매칭: 미리보기 (저장하지 않음) */
+  @Post('playlists/:id/rematch-videos/preview')
+  @UseGuards(AdminGuard)
+  @HttpCode(HttpStatus.OK)
+  async previewRematch(@Param('id') id: string) {
+    const data = await this.videoRematchService.preview(id);
+    return { success: true, data };
+  }
+
+  /** 큐레이션 수록곡 유튜브 영상 다시 매칭: 미리보기에서 고른 변경만 저장 */
+  @Post('playlists/:id/rematch-videos/apply')
+  @UseGuards(AdminGuard)
+  @HttpCode(HttpStatus.OK)
+  async applyRematch(
+    @Param('id') id: string,
+    @Body() body: { changes?: RematchChange[] },
+  ) {
+    const data = await this.videoRematchService.apply(id, body?.changes || []);
     return { success: true, data };
   }
 

@@ -2068,7 +2068,8 @@ export class ChartService implements OnModuleInit {
       candidateQueries.push(cleanQuery);
     }
 
-    for (const q of candidateQueries) {
+    // 검색어 하나로 YouTube 검색 결과 후보를 뽑는다 (실패하면 빈 목록)
+    const fetchCandidates = async (q: string): Promise<any[]> => {
       try {
         const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
         const response = await fetch(url, {
@@ -2080,119 +2081,129 @@ export class ChartService implements OnModuleInit {
             'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
           },
         });
+        if (!response.ok) return [];
+        const html = await response.text();
+        const jsonMatch = html.match(
+          /var ytInitialData = ({[\s\S]*?});<\/script>/,
+        );
+        if (!jsonMatch) return [];
+        const data = JSON.parse(jsonMatch[1]);
+        const contents =
+          data.contents?.twoColumnSearchResultsRenderer?.primaryContents
+            ?.sectionListRenderer?.contents[0]?.itemSectionRenderer?.contents ||
+          [];
 
-        if (response.ok) {
-          const html = await response.text();
-          const jsonMatch = html.match(
-            /var ytInitialData = ({[\s\S]*?});<\/script>/,
-          );
+        const candidates: any[] = [];
+        contents.forEach((c: any) => {
+          const video = c.videoRenderer;
+          if (!video || !video.videoId) return;
+          const videoId = video.videoId;
+          // 명시적으로 제외(exclude)했거나 외부 재생 차단이 확인된 영상은 건너뜀
+          if (excludeSet.has(videoId) || this.blockedVideoIds.has(videoId))
+            return;
 
-          if (jsonMatch) {
-            const data = JSON.parse(jsonMatch[1]);
-            const contents =
-              data.contents?.twoColumnSearchResultsRenderer?.primaryContents
-                ?.sectionListRenderer?.contents[0]?.itemSectionRenderer
-                ?.contents || [];
-
-            // 1) 후보 목록 추출
-            const candidates: any[] = [];
-            contents.forEach((c: any) => {
-              const video = c.videoRenderer;
-              if (!video || !video.videoId) return;
-              const videoId = video.videoId;
-              // 명시적으로 제외(exclude)했거나 외부 재생 차단이 확인된 영상은 건너뜀
-              if (excludeSet.has(videoId) || this.blockedVideoIds.has(videoId))
-                return;
-
-              const rawTitle = (video.title?.runs || [])
-                .map((r: any) => r.text || '')
-                .join('');
-              const rawChannel = video.ownerText?.runs?.[0]?.text || '';
-              const lengthText =
-                video.lengthText?.simpleText ||
-                video.lengthText?.runs?.[0]?.text ||
-                '';
-              candidates.push({
-                videoId,
-                rawTitle,
-                rawChannel,
-                badge: channelBadgeOf(video),
-                durationSec: this.parseDurationText(lengthText),
-                viewCountText:
-                  video.viewCountText?.simpleText ||
-                  video.shortViewCountText?.simpleText ||
-                  video.viewCountText?.runs?.map((r: any) => r.text).join('') ||
-                  '',
-                publishedTimeText:
-                  video.publishedTimeText?.simpleText ||
-                  video.publishedTimeText?.runs?.[0]?.text ||
-                  '',
-              });
-            });
-
-            // 2) 기대 재생시간을 모르면 결과들이 모이는 길이(가사 영상·음원 재업로드가 공유하는 원곡 길이)를 쓴다
-            const effectiveTarget =
-              targetDurationSec > 0
-                ? targetDurationSec
-                : consensusDuration(
-                    candidates.map((c) => ({
-                      title: c.rawTitle,
-                      channel: c.rawChannel,
-                      durationSec: c.durationSec,
-                    })),
-                    query,
-                  );
-
-            // 3) 점수 계산
-            const results: any[] = candidates.map((c) => {
-              let baseScore = scoreAudioCandidate({
-                title: c.rawTitle,
-                channel: c.rawChannel,
-                badge: c.badge,
-                targetDurationSec: effectiveTarget,
-                candidateDurationSec: c.durationSec,
-                searchQuery: query,
-              });
-
-              // 페널티 수치 반영 (쿼리별 페널티 5000점 감점, 글로벌 페널티 3000점 감점)
-              const compositeKey = `${queryKey}::${c.videoId}`;
-              const qPenalty =
-                (this.matchPenalties.get(compositeKey) || 0) * 5000;
-              const gPenalty = (this.matchPenalties.get(c.videoId) || 0) * 3000;
-              baseScore = baseScore - qPenalty - gPenalty;
-
-              return {
-                youtube_video_id: c.videoId,
-                custom_title: c.rawTitle,
-                custom_artist: c.rawChannel,
-                rawTitle: c.rawTitle,
-                rawChannel: c.rawChannel,
-                channelBadge: c.badge,
-                score: baseScore,
-                thumbnail: `https://img.youtube.com/vi/${c.videoId}/hqdefault.jpg`,
-                ...(c.durationSec > 0 ? { durationSec: c.durationSec } : {}),
-                viewCountText: c.viewCountText,
-                publishedTimeText: c.publishedTimeText,
-              };
-            });
-
-            // 점수가 같으면 YouTube 검색 순서를 유지한다 (Array.sort는 안정 정렬)
-            results.sort((a, b) => b.score - a.score);
-
-            if (results.length > 0) {
-              this.youtubeCache.set(cacheKey, results);
-              return results;
-            }
-          }
-        }
+          const rawTitle = (video.title?.runs || [])
+            .map((r: any) => r.text || '')
+            .join('');
+          const rawChannel = video.ownerText?.runs?.[0]?.text || '';
+          const lengthText =
+            video.lengthText?.simpleText ||
+            video.lengthText?.runs?.[0]?.text ||
+            '';
+          candidates.push({
+            videoId,
+            rawTitle,
+            rawChannel,
+            badge: channelBadgeOf(video),
+            durationSec: this.parseDurationText(lengthText),
+            viewCountText:
+              video.viewCountText?.simpleText ||
+              video.shortViewCountText?.simpleText ||
+              video.viewCountText?.runs?.map((r: any) => r.text).join('') ||
+              '',
+            publishedTimeText:
+              video.publishedTimeText?.simpleText ||
+              video.publishedTimeText?.runs?.[0]?.text ||
+              '',
+          });
+        });
+        return candidates;
       } catch (err: any) {
         this.logger.warn(
           `Keyless YouTube search trial error for "${q}": ${err?.message || err}`,
         );
+        return [];
       }
-    }
+    };
 
-    return [];
+    // 1) 후보 목록 추출. 'Audio' 검색과 일반 검색을 함께 돌려 합친다
+    //    (공식 아티스트 채널·소속사 음원은 일반 검색에 더 잘 잡히고, 재업로드 음원은 'Audio' 검색에 잘 잡힌다)
+    const merged: any[] = [];
+    const seen = new Set<string>();
+    const addAll = (list: any[]) => {
+      for (const c of list) {
+        if (seen.has(c.videoId)) continue;
+        seen.add(c.videoId);
+        merged.push(c);
+      }
+    };
+    const firstRound = candidateQueries.slice(0, 2);
+    (await Promise.all(firstRound.map(fetchCandidates))).forEach(addAll);
+    for (const q of candidateQueries.slice(2)) {
+      if (merged.length > 0) break;
+      addAll(await fetchCandidates(q));
+    }
+    if (merged.length === 0) return [];
+
+    // 2) 기대 재생시간을 모르면 결과들이 모이는 길이(가사 영상·음원 재업로드가 공유하는 원곡 길이)를 쓴다
+    const effectiveTarget =
+      targetDurationSec > 0
+        ? targetDurationSec
+        : consensusDuration(
+            merged.map((c) => ({
+              title: c.rawTitle,
+              channel: c.rawChannel,
+              durationSec: c.durationSec,
+            })),
+            query,
+          );
+
+    // 3) 점수 계산
+    const results: any[] = merged.map((c) => {
+      let baseScore = scoreAudioCandidate({
+        title: c.rawTitle,
+        channel: c.rawChannel,
+        badge: c.badge,
+        targetDurationSec: effectiveTarget,
+        candidateDurationSec: c.durationSec,
+        searchQuery: query,
+      });
+
+      // 페널티 수치 반영 (쿼리별 페널티 5000점 감점, 글로벌 페널티 3000점 감점)
+      const compositeKey = `${queryKey}::${c.videoId}`;
+      const qPenalty = (this.matchPenalties.get(compositeKey) || 0) * 5000;
+      const gPenalty = (this.matchPenalties.get(c.videoId) || 0) * 3000;
+      baseScore = baseScore - qPenalty - gPenalty;
+
+      return {
+        youtube_video_id: c.videoId,
+        custom_title: c.rawTitle,
+        custom_artist: c.rawChannel,
+        rawTitle: c.rawTitle,
+        rawChannel: c.rawChannel,
+        channelBadge: c.badge,
+        score: baseScore,
+        thumbnail: `https://img.youtube.com/vi/${c.videoId}/hqdefault.jpg`,
+        ...(c.durationSec > 0 ? { durationSec: c.durationSec } : {}),
+        viewCountText: c.viewCountText,
+        publishedTimeText: c.publishedTimeText,
+      };
+    });
+
+    // 점수가 같으면 YouTube 검색 순서를 유지한다 (Array.sort는 안정 정렬)
+    results.sort((a, b) => b.score - a.score);
+    this.youtubeCache.set(cacheKey, results);
+    return results;
   }
 
   // 캐시 및 DB 해소 데이터 초기화 (알고리즘 개정 시 기존 오매칭 데이터 갱신용)
@@ -2861,7 +2872,7 @@ export class ChartService implements OnModuleInit {
             'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
         },
       });
-      if (!res.ok) return [];
+      if (!res.ok) throw new Error(`bugs status ${res.status}`);
       const html = await res.text();
       const trMatches = [
         ...html.matchAll(/<tr[^>]*trackId="([0-9]+)"[\s\S]*?<\/tr>/gi),
@@ -2910,10 +2921,89 @@ export class ChartService implements OnModuleInit {
         })
         .filter((t) => t.custom_title && t.custom_artist);
 
-      return tracks;
+      if (tracks.length > 0) return tracks;
     } catch (err: any) {
-      this.logger.warn(`searchDomestic error: ${err?.message || err}`);
+      this.logger.warn(`searchDomestic(bugs) error: ${err?.message || err}`);
+    }
+    // 벅스 검색 페이지가 봇 차단(429)으로 비어 오는 경우가 있어 FLO 검색으로 대체
+    return this.fetchFloTracks(cleanQ || query);
+  }
+
+  /** "아이유 (IU)" · "AKMU (악뮤)"처럼 병기된 이름은 한글 쪽만 남겨 벅스 표기와 맞춤 */
+  private normalizeKoreanArtistName(name: string): string {
+    const m = name.match(/^(.+?)\s*\(([^()]+)\)$/);
+    if (!m) return name.trim();
+    const hasHangul = (s: string) => /[가-힣]/.test(s);
+    if (hasHangul(m[1]) && !hasHangul(m[2])) return m[1].trim();
+    if (!hasHangul(m[1]) && hasHangul(m[2])) return m[2].trim();
+    return name.trim();
+  }
+
+  /** FLO 공개 검색 API로 국내 음원 정식 메타데이터(한국어 곡명·아티스트·앨범·재생시간) 조회 */
+  private async fetchFloTracks(query: string): Promise<any[]> {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const url = `https://www.music-flo.com/api/search/v2/search?keyword=${encodeURIComponent(query)}&searchType=TRACK&sortType=ACCURACY&size=50&page=1`;
+      const res = await fetch(url, {
+        signal: ctrl.signal,
+        headers: {
+          Accept: 'application/json',
+          'User-Agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        },
+      });
+      if (!res.ok) return [];
+      const json: any = await res.json();
+      const groups: any[] = Array.isArray(json?.data?.list) ? json.data.list : [];
+      const items: any[] =
+        groups.find((g) => g?.type === 'TRACK')?.list || groups[0]?.list || [];
+
+      const pickImg = (imgList: any[] | undefined, size: number) => {
+        if (!Array.isArray(imgList) || imgList.length === 0) return '';
+        return (
+          imgList.find((i) => i?.size === size)?.url ||
+          imgList[imgList.length - 1]?.url ||
+          ''
+        );
+      };
+      const toSec = (playTime: string | undefined) => {
+        if (!playTime) return 0;
+        return playTime
+          .split(':')
+          .map((n) => Number(n) || 0)
+          .reduce((acc, n) => acc * 60 + n, 0);
+      };
+
+      return items
+        .map((item) => {
+          const rep = item?.representationArtist || item?.artistList?.[0] || {};
+          const artist = this.normalizeKoreanArtistName(String(rep.name || ''));
+          const title = String(item?.name || '').trim();
+          const thumbnail = pickImg(item?.album?.imgList, 500);
+          return {
+            id: `flo-${item?.id}`,
+            // artist_id는 벅스 아티스트 이미지 경로 계산에 쓰이므로 FLO 값은 넣지 않음
+            artist_id: null,
+            artist_image: pickImg(rep.imgList, 140) || null,
+            custom_title: title,
+            custom_artist: artist,
+            album: String(item?.album?.title || '').trim(),
+            genre: '가요',
+            thumbnail,
+            artwork: thumbnail,
+            durationSec: toSec(item?.playTime),
+            searchQuery: `${artist} ${title}`.trim(),
+            youtube_video_id: null,
+            source: 'domestic-search',
+          };
+        })
+        .filter((t) => t.custom_title && t.custom_artist);
+    } catch (err: any) {
+      this.logger.warn(`searchDomestic(flo) error: ${err?.message || err}`);
       return [];
+    } finally {
+      clearTimeout(timer);
     }
   }
 

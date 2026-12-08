@@ -65,6 +65,7 @@ export async function searchDomesticTracks(query, limit = 20) {
         return json.data.map((item, idx) => ({
           id: item.id || `domestic-${idx}-${Date.now()}`,
           artist_id: item.artist_id || null,
+          artist_image: item.artist_image || null,
           custom_title: item.custom_title || '',
           custom_artist: item.custom_artist || '',
           album: item.album || '',
@@ -96,16 +97,22 @@ export async function searchItunesTracks(query, limit = 20) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 4000);
 
-    const res = await fetch(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=${limit}`,
-      { signal: controller.signal }
-    );
+    // 한국 스토어(한국어 표기)를 먼저 찾고, 없으면 미국 스토어(해외 곡)로 대체
+    const fetchStore = async (params) => {
+      const res = await fetch(
+        `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&limit=${limit}&${params}`,
+        { signal: controller.signal }
+      );
+      if (!res.ok) return [];
+      const json = await res.json();
+      return (Array.isArray(json.results) ? json.results : []).filter((item) => item.kind === 'song');
+    };
+    let results = await fetchStore('entity=musicTrack&country=KR&lang=ko_kr').catch(() => []);
+    if (results.length === 0) results = await fetchStore('entity=song');
     clearTimeout(timeoutId);
 
-    if (res.ok) {
-      const json = await res.json();
-      if (json.results && json.results.length > 0) {
-        return json.results.map((item, idx) => {
+    if (results.length > 0) {
+        return results.map((item, idx) => {
           const durationSec = item.trackTimeMillis ? Math.round(item.trackTimeMillis / 1000) : 0;
           const rawArtwork = item.artworkUrl100 || '';
           const artwork = rawArtwork ? rawArtwork.replace('100x100bb', '600x600bb') : null;
@@ -124,7 +131,6 @@ export async function searchItunesTracks(query, limit = 20) {
             source: 'itunes-search'
           };
         });
-      }
     }
   } catch (err) {
     console.warn('iTunes API track list search error:', err);
