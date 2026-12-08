@@ -38,9 +38,47 @@ describe('youtube-match', () => {
     });
 
     it('라디오 방송국 채널 영상은 제목에 live가 없어도 다른 버전으로 본다', () => {
-      expect(isNonOriginalVersion(`정승환 "비가 온다(It's Raining)" [온주완의 뮤직쇼]`, 'KBS KONG', '')).toBe(true);
-      expect(isNonOriginalVersion('아이유 - 좋은 날', 'MBC kpop', '')).toBe(true);
-      expect(isNonOriginalVersion('Radio - 노래', 'someone', 'radio 노래')).toBe(false);
+      expect(
+        isNonOriginalVersion(
+          `정승환 "비가 온다(It's Raining)" [온주완의 뮤직쇼]`,
+          'KBS KONG',
+          '',
+        ),
+      ).toBe(true);
+      expect(isNonOriginalVersion('아이유 - 좋은 날', 'MBC kpop', '')).toBe(
+        true,
+      );
+      expect(
+        isNonOriginalVersion('Radio - 노래', 'someone', 'radio 노래'),
+      ).toBe(false);
+    });
+
+    it.each([
+      "After You've Gone (넘쳐흘러) (By M.C The Max(엠씨더맥스))",
+      'Lemon (Originally Performed by 米津玄師)',
+      '좋은 날 (원곡: 아이유)',
+      'Shape of You (In the Style of Ed Sheeran)',
+    ])('원곡 가수를 따로 적은 커버·노래방 음원: %s', (title) => {
+      expect(isNonOriginalVersion(title, 'Release - Topic', '')).toBe(true);
+    });
+
+    it('붙여 쓴 방송국 채널명도 방송 영상으로 본다', () => {
+      expect(
+        isNonOriginalVersion(
+          '장윤정 - 어머나, Music Camp 20050212',
+          'MBCkpop',
+          '',
+        ),
+      ).toBe(true);
+    });
+
+    it('feat·prod 표기는 커버로 보지 않는다', () => {
+      expect(isNonOriginalVersion('너의 의미 (feat. 김창완)', 'x', '')).toBe(
+        false,
+      );
+      expect(isNonOriginalVersion('Song (Prod. by Someone)', 'x', '')).toBe(
+        false,
+      );
     });
 
     it('원곡 제목은 다른 버전으로 보지 않는다', () => {
@@ -202,7 +240,8 @@ describe('youtube-match', () => {
 
     it('소속사 채널의 가사 영상은 팬 업로드 가사 영상보다 앞선다', () => {
       const label = scoreAudioCandidate({
-        title: "정승환  '비가 온다' Lyrics Video ｜Jung Seung Hwan 'It's Raining'",
+        title:
+          "정승환  '비가 온다' Lyrics Video ｜Jung Seung Hwan 'It's Raining'",
         channel: '안테나 Antenna',
         targetDurationSec: 213,
         candidateDurationSec: 214,
@@ -234,6 +273,26 @@ describe('youtube-match', () => {
       });
       expect(same).toBeGreaterThan(fan);
       expect(fan).toBeGreaterThan(other);
+    });
+
+    it('원곡 가수를 (By …)로 적은 Topic 노래방 음원은 원곡 음원보다 뒤로 간다', () => {
+      const q = "After You've Gone M.C the MAX";
+      const karaoke = scoreAudioCandidate({
+        title: "After You've Gone (넘쳐흘러) (By M.C The Max(엠씨더맥스))",
+        channel: 'Release - Topic',
+        targetDurationSec: 247,
+        candidateDurationSec: 246,
+        searchQuery: q,
+      });
+      const audio = scoreAudioCandidate({
+        title:
+          "엠씨더맥스 (MC the MAX) - 넘쳐흘러 (After You've Gone) [MP3 Audio] [9th Album Circular]",
+        channel: 'Pineapple K-Music For You',
+        targetDurationSec: 247,
+        candidateDurationSec: 248,
+        searchQuery: q,
+      });
+      expect(audio).toBeGreaterThan(karaoke);
     });
 
     it('방송국 채널의 라디오 라이브는 일반 가사 영상보다 뒤로 간다', () => {

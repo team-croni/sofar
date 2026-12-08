@@ -97,6 +97,11 @@ export const PENALTY_KEYWORDS = [
   'mbc kpop',
   'sbs kpop',
   'mbcradio',
+  'mbckpop',
+  'kbskpop',
+  'sbskpop',
+  'music camp',
+  '음악캠프',
   // 라이브 / 무대 / 행사 / 버스킹
   'stage',
   'live',
@@ -153,6 +158,13 @@ export const PENALTY_KEYWORDS = [
   'acoustic',
   '어쿠스틱',
   'karaoke',
+  '가라오케',
+  'カラオケ',
+  'zzang karaoke',
+  'zzangkaraoke',
+  'megatunez',
+  'sing king',
+  'karafun',
   '노래방',
   'mr',
   'inst',
@@ -278,6 +290,14 @@ export function isOfficialLabelChannel(channel: string): boolean {
   return OFFICIAL_LABEL_CHANNELS.some((kw) => hasKeyword(c, kw));
 }
 
+/**
+ * 원곡 가수를 따로 적는 커버·노래방 앨범 표기.
+ * 예: "After You've Gone (넘쳐흘러) (By M.C The Max(엠씨더맥스))", "(Originally Performed by …)", "(원곡: …)"
+ * 노래방 음원은 Topic 채널로 올라와 제목에 'karaoke'가 없는 경우가 많다.
+ */
+const COVER_CREDIT_PATTERN =
+  /\(\s*by\s|originally performed by|made famous by|as made famous|in the style of|원곡\s*[:：]|\(\s*원곡|원곡\s*가수/;
+
 /** "Short Ver.2", "Winter Ver.", "어쿠스틱 버전"처럼 어떤 버전이든 버전 표기가 붙은 제목 */
 const GENERIC_VERSION_PATTERN = /(^|[^a-z])(ver|version)([^a-z]|$)|버전/;
 
@@ -329,6 +349,8 @@ export function isNonOriginalVersion(
     !(q && hasKeyword(q, kw)) && (hasKeyword(t, kw) || hasKeyword(c, kw));
   if (PENALTY_KEYWORDS.some(hit) || VERSION_PENALTY_KEYWORDS.some(hit))
     return true;
+  if (COVER_CREDIT_PATTERN.test(t) && !COVER_CREDIT_PATTERN.test(q))
+    return true;
   return GENERIC_VERSION_PATTERN.test(t) && !GENERIC_VERSION_PATTERN.test(q);
 }
 
@@ -374,7 +396,10 @@ export function scoreAudioCandidate(input: AudioCandidateInput): number {
     let covered = 0;
     tokens.forEach((token) => {
       const t = normalizedTitle.includes(token);
-      const c = normalizedChannel.includes(token);
+      // 'M.C the MAX'의 'm'·'c'처럼 한 글자 영문 토큰은 채널명 아무 데나 걸리므로 채널 비교에서 뺀다
+      const c =
+        !(token.length < 2 && ASCII_ONLY.test(token)) &&
+        normalizedChannel.includes(token);
       if (t) inTitle++;
       if (c) inChannel++;
       if (t || c) covered++;
