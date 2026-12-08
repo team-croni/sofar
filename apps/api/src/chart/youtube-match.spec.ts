@@ -181,6 +181,61 @@ describe('youtube-match', () => {
       expect(normal).toBeGreaterThan(long);
     });
 
+    it('공식 아티스트 채널 MV는 원곡 길이가 같은 음원 업로드보다 뒤로 간다 (가사 싱크)', () => {
+      const mv = scoreAudioCandidate({
+        title: "AKMU - '손님 (The Guest)' M/V",
+        channel: 'AKMU',
+        badge: 'artist',
+        targetDurationSec: 215,
+        candidateDurationSec: 216,
+        searchQuery: '손님 악뮤',
+      });
+      const audio = scoreAudioCandidate({
+        title: 'AKMU (악뮤) - "손님 (The Guest)" Audio | K.A.C',
+        channel: 'K A C',
+        targetDurationSec: 215,
+        candidateDurationSec: 215,
+        searchQuery: '손님 악뮤',
+      });
+      expect(audio).toBeGreaterThan(mv);
+    });
+
+    it('소속사 채널의 가사 영상은 팬 업로드 가사 영상보다 앞선다', () => {
+      const label = scoreAudioCandidate({
+        title: "정승환  '비가 온다' Lyrics Video ｜Jung Seung Hwan 'It's Raining'",
+        channel: '안테나 Antenna',
+        targetDurationSec: 213,
+        candidateDurationSec: 214,
+        searchQuery: '비가 온다 정승환',
+      });
+      const fan = scoreAudioCandidate({
+        title: '정승환 - 비가 온다 [가사]',
+        channel: '예쁜곰탱이^^',
+        targetDurationSec: 213,
+        candidateDurationSec: 213,
+        searchQuery: '비가 온다 정승환',
+      });
+      expect(label).toBeGreaterThan(fan);
+    });
+
+    it('다른 가수의 Topic 채널은 우대하지 않고, 같은 가수의 Topic 채널은 우대한다', () => {
+      const base = {
+        title: '비가 온다',
+        targetDurationSec: 213,
+        candidateDurationSec: 213,
+        searchQuery: '비가 온다 정승환',
+      };
+      const other = scoreAudioCandidate({ ...base, channel: '김대훈 - Topic' });
+      const same = scoreAudioCandidate({ ...base, channel: '정승환 - Topic' });
+      const fan = scoreAudioCandidate({
+        ...base,
+        title: '정승환 - 비가 온다 [가사]',
+        channel: '예쁜곰탱이^^',
+      });
+      expect(same).toBeGreaterThan(fan);
+      expect(fan).toBeGreaterThan(other);
+    });
+
     it('방송국 채널의 라디오 라이브는 일반 가사 영상보다 뒤로 간다', () => {
       const radio = scoreAudioCandidate({
         title: `정승환(Jung Seung Hwan) "비가 온다(It's Raining)"  [온주완의 뮤직쇼]`,

@@ -213,6 +213,71 @@ export const VERSION_PENALTY_KEYWORDS = [
   '남자 버전',
 ];
 
+/**
+ * 뮤직비디오 표기. MV는 인트로·아웃트로·효과음이 붙어 원곡보다 길거나 시작점이 달라
+ * 가사 싱크가 어긋나기 쉬우므로, 공식 채널이 올렸어도 음원·가사 영상보다 뒤로 미룬다.
+ */
+const MUSIC_VIDEO_PATTERN =
+  /(^|[^a-z])(mv|m\/v)([^a-z]|$)|music video|뮤직\s*비디오|뮤비|official video|performance video|special video|visualizer/;
+
+export function isMusicVideo(title: string): boolean {
+  return MUSIC_VIDEO_PATTERN.test((title || '').toLowerCase());
+}
+
+/**
+ * 소속사·유통사 공식 채널. 이 채널이 올린 음원·가사 영상은 원곡 음원을 그대로 쓴 공식 영상이다.
+ * (아티스트 배지가 없어 일반 업로더와 구분되지 않으므로 이름으로 알아본다)
+ */
+export const OFFICIAL_LABEL_CHANNELS = [
+  '안테나',
+  'antenna',
+  'stone music',
+  'smtown',
+  'jyp entertainment',
+  'hybe labels',
+  'yg entertainment',
+  'starshiptv',
+  'starship',
+  'pledis',
+  'cube entertainment',
+  'fnc entertainment',
+  'woollim',
+  'rbw',
+  'mystic story',
+  '미스틱스토리',
+  'kakao entertainment',
+  'the black label',
+  'big hit',
+  'bighit',
+  'source music',
+  'belift lab',
+  'ador',
+  'koz entertainment',
+  'p nation',
+  'amoeba culture',
+  '아메바컬쳐',
+  'magic strawberry',
+  '매직스트로베리',
+  'happy robot',
+  'evermore music',
+  'music&new',
+  'dreamus',
+  'warner music korea',
+  'sony music korea',
+  'universal music korea',
+  'ist entertainment',
+  'wake one',
+  'mnh entertainment',
+  'mpmg',
+  'ostfm',
+  'cj enm music',
+];
+
+export function isOfficialLabelChannel(channel: string): boolean {
+  const c = (channel || '').toLowerCase();
+  return OFFICIAL_LABEL_CHANNELS.some((kw) => hasKeyword(c, kw));
+}
+
 /** "Short Ver.2", "Winter Ver.", "어쿠스틱 버전"처럼 어떤 버전이든 버전 표기가 붙은 제목 */
 const GENERIC_VERSION_PATTERN = /(^|[^a-z])(ver|version)([^a-z]|$)|버전/;
 
@@ -282,6 +347,8 @@ export interface AudioCandidateInput {
  * - 공식 아티스트 채널·Topic 채널 우대 (일반 업로더가 제목에 'Official Audio'를 써도 우대하지 않음)
  * - 기대 재생시간과의 차이
  * - 방송·라이브·커버·버전 표기 감점
+ * - 소속사·유통사 공식 채널의 음원·가사 영상 우대, 다른 가수의 Topic 채널 감점
+ * - 뮤직비디오 감점 (원곡과 길이·시작점이 달라 가사 싱크가 어긋나기 쉬움)
  */
 export function scoreAudioCandidate(input: AudioCandidateInput): number {
   const title = (input.title || '').toLowerCase();
@@ -332,9 +399,24 @@ export function scoreAudioCandidate(input: AudioCandidateInput): number {
     channel.endsWith('- topic') ||
     channel.endsWith(' topic') ||
     channel === 'topic';
-  const isOfficialChannel = !nonOriginal && (badge !== '' || isTopic);
+  // Topic 채널 이름은 가수 이름이다. 한글 가수명인데 검색어와 겹치지 않으면 같은 제목의 다른 가수 곡이다.
+  const topicArtist = isTopic
+    ? normalize(channel.replace(/\s*-?\s*topic$/, '')).trim()
+    : '';
+  const topicArtistMatches =
+    !isTopic ||
+    inChannelTokens > 0 ||
+    (topicArtist !== '' && normalize(cleanSearchQuery).includes(topicArtist));
+  const isOtherArtistTopic =
+    isTopic && !topicArtistMatches && /[가-힣]/.test(topicArtist);
+  const isMV = isMusicVideo(title);
+  const isLabel = !isTopic && isOfficialLabelChannel(channel);
+  const isOfficialChannel =
+    !nonOriginal && !isOtherArtistTopic && (badge !== '' || isTopic || isLabel);
   if (!nonOriginal) {
-    if (isTopic) score += 3000;
+    if (isOtherArtistTopic) score -= 2000;
+    else if (isTopic) score += topicArtistMatches ? 3000 : 1500;
+    else if (isLabel && !isMV) score += 2000;
     else if (badge === 'artist') {
       // 아티스트 본인 음원은 보통 제목에 가수명이 없다. 채널명이 검색어와 다르고 제목에 가수명까지
       // 모두 들어 있으면 다른 가수가 자기 채널에 올린 커버일 가능성이 있어 조금만 우대한다.
@@ -350,12 +432,8 @@ export function scoreAudioCandidate(input: AudioCandidateInput): number {
   ) {
     score += isOfficialChannel ? 1200 : 400;
   }
-  if (
-    isOfficialChannel &&
-    (title.includes('official mv') || title.includes('official video'))
-  ) {
-    score += 500;
-  }
+  // 뮤직비디오는 공식이어도 감점 (가사 싱크가 어긋나기 쉬움)
+  if (isMV) score -= 2000;
 
   // 3) 재생시간
   if (target > 0 && candidateDuration > 0) {
