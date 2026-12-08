@@ -8,14 +8,16 @@ import { handleTrackDragStart } from '../../utils/dragUtils';
 import './TrackCard.css';
 import ArtistLinks from '../ui/ArtistLinks';
 
+/**
+ * 앨범 커버를 먼저 쓴다 (곡에 저장된 커버 → iTunes·국내 음원 검색).
+ * 유튜브 영상 썸네일은 커버를 못 찾았을 때만 쓰고, 삭제된 영상의 회색 기본 이미지는 LP판으로 대신한다.
+ */
 function TrackCover({ track, isPlaying }) {
-  const artwork = track.artwork
-    || (track.youtube_video_id ? `https://img.youtube.com/vi/${track.youtube_video_id}/hqdefault.jpg` : null);
-  if (artwork) return <img src={artwork} alt="" className="media-card__img" draggable={false} />;
   return (
     <TrackThumbnail
       title={track.custom_title}
       artist={track.custom_artist}
+      artwork={track.artwork || track.thumbnail || track.cover || track.cover_url}
       youtubeId={track.youtube_video_id}
       fallback="vinyl"
       spinning={isPlaying}
