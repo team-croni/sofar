@@ -186,7 +186,7 @@ function FollowButton({ handle, following }) {
 
   return (
     <Button
-      variant={following ? 'secondary' : 'primary'}
+      variant="secondary"
       size="sm"
       leadingIcon={following ? <UserMinus size={14} /> : <UserPlus size={14} />}
       onClick={toggle}
