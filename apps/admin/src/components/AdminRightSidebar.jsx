@@ -650,6 +650,7 @@ export default function AdminRightSidebar() {
                           custom_artist: song.artist,
                           youtube_video_id: song.youtube_video_id || '',
                           thumbnail: song.artwork || '',
+                          durationSec: song.durationSec || 0,
                           source: 'itunes',
                         };
                         e.dataTransfer.setData('application/json', JSON.stringify(dragData));
@@ -701,6 +702,7 @@ export default function AdminRightSidebar() {
                                   custom_artist: song.artist,
                                   youtube_video_id: '',
                                   thumbnail: song.artwork || '',
+                                  durationSec: song.durationSec || 0,
                                 },
                                 e,
                               )

@@ -37,6 +37,12 @@ describe('youtube-match', () => {
       expect(isNonOriginalVersion(title, 'someone', '')).toBe(true);
     });
 
+    it('라디오 방송국 채널 영상은 제목에 live가 없어도 다른 버전으로 본다', () => {
+      expect(isNonOriginalVersion(`정승환 "비가 온다(It's Raining)" [온주완의 뮤직쇼]`, 'KBS KONG', '')).toBe(true);
+      expect(isNonOriginalVersion('아이유 - 좋은 날', 'MBC kpop', '')).toBe(true);
+      expect(isNonOriginalVersion('Radio - 노래', 'someone', 'radio 노래')).toBe(false);
+    });
+
     it('원곡 제목은 다른 버전으로 보지 않는다', () => {
       expect(
         isNonOriginalVersion('NewJeans (뉴진스) - Hype Boy', 'K MUSIC', ''),
@@ -173,6 +179,25 @@ describe('youtube-match', () => {
         searchQuery: '예뻤어 DAY6',
       });
       expect(normal).toBeGreaterThan(long);
+    });
+
+    it('방송국 채널의 라디오 라이브는 일반 가사 영상보다 뒤로 간다', () => {
+      const radio = scoreAudioCandidate({
+        title: `정승환(Jung Seung Hwan) "비가 온다(It's Raining)"  [온주완의 뮤직쇼]`,
+        channel: 'KBS KONG',
+        badge: 'verified',
+        targetDurationSec: 213,
+        candidateDurationSec: 210,
+        searchQuery: '비가 온다 정승환',
+      });
+      const lyric = scoreAudioCandidate({
+        title: '정승환 - 비가 온다 [가사]',
+        channel: '예쁜곰탱이^^',
+        targetDurationSec: 213,
+        candidateDurationSec: 213,
+        searchQuery: '비가 온다 정승환',
+      });
+      expect(lyric).toBeGreaterThan(radio);
     });
   });
 

@@ -241,7 +241,29 @@ export function PlaylistEditorProvider({ children }) {
   };
 
   // 유튜브 비디오 ID 자동 매칭 헬퍼 (수동 매칭 DB 우선 확인 후 검색)
-  const autoMatchYoutubeVideoId = async (title, artist, trackId = null) => {
+  // 원곡 재생시간을 국내 음원 검색에서 찾음 (곡명·가수가 맞는 결과만 사용, 모르면 0)
+  const lookupOriginalDuration = async (title, artist, q) => {
+    const norm = (str) => (str || '').toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g, '').replace(/[^0-9a-z가-힣]/g, '');
+    const wantTitle = norm(title);
+    const wantArtist = norm(artist);
+    if (!wantTitle) return 0;
+    try {
+      const res = await fetch(`${API_BASE}/api/chart/search-domestic?q=${encodeURIComponent(q)}&limit=10`);
+      if (!res.ok) return 0;
+      const json = await res.json();
+      const list = Array.isArray(json?.data) ? json.data : [];
+      const hit = list.find((t) => {
+        if (!(t.durationSec > 0) || norm(t.custom_title) !== wantTitle) return false;
+        const a = norm(t.custom_artist);
+        return !wantArtist || a.includes(wantArtist) || wantArtist.includes(a);
+      });
+      return hit ? hit.durationSec : 0;
+    } catch (_) {
+      return 0;
+    }
+  };
+
+  const autoMatchYoutubeVideoId = async (title, artist, trackId = null, durationSec = 0) => {
     if (!title || !title.trim()) return null;
     try {
       const q = `${title.trim()} ${artist ? artist.trim() : ''}`.trim();
@@ -258,8 +280,10 @@ export function PlaylistEditorProvider({ children }) {
         }
       } catch (_) {}
 
-      // 2) 유튜브 검색 API 확인
-      const res = await fetch(`${API_BASE}/api/chart/search-youtube?q=${encodeURIComponent(q)}`);
+      // 2) 유튜브 검색 API 확인. 원곡 길이를 함께 보내 라이브·편집본처럼 길이가 다른 영상을 뒤로 미룸
+      const duration = durationSec > 0 ? durationSec : await lookupOriginalDuration(title, artist, q);
+      const durationParam = duration > 0 ? `&duration=${duration}` : '';
+      const res = await fetch(`${API_BASE}/api/chart/search-youtube?q=${encodeURIComponent(q)}${durationParam}`);
       const json = await res.json();
       if (json && json.success && Array.isArray(json.data) && json.data.length > 0) {
         return json.data[0].youtube_video_id || null;
@@ -319,7 +343,7 @@ export function PlaylistEditorProvider({ children }) {
           if (!e.detail.thumbnail) {
             itunesData = await autoMatchItunesMetadata(custom_title, custom_artist);
           }
-          if (!vid) vid = await autoMatchYoutubeVideoId(custom_title, custom_artist);
+          if (!vid) vid = await autoMatchYoutubeVideoId(custom_title, custom_artist, null, e.detail.durationSec || 0);
         }
         const newTrack = {
           id: `track-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
@@ -363,7 +387,7 @@ export function PlaylistEditorProvider({ children }) {
         if (!thumbnail) thumbnail = itunesData.thumbnail || '';
       }
       if (!vid) {
-        vid = await autoMatchYoutubeVideoId(title, artist);
+        vid = await autoMatchYoutubeVideoId(title, artist, null, item.durationSec || 0);
       }
     }
 
@@ -918,7 +942,7 @@ export function PlaylistEditorProvider({ children }) {
                 enrichedThumb = itunesData.thumbnail || '';
               }
               if (!enrichedVid) {
-                enrichedVid = await autoMatchYoutubeVideoId(title, artist, trackKeyId);
+                enrichedVid = await autoMatchYoutubeVideoId(title, artist, trackKeyId, data.durationSec || 0);
               }
               if (!enrichedThumb && enrichedVid) {
                 enrichedThumb = `https://img.youtube.com/vi/${enrichedVid}/hqdefault.jpg`;
