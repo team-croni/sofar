@@ -2,10 +2,11 @@ import { useState, useEffect } from 'react';
 import { coverImageSrc } from '@sofar/ui';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Button, Input, Badge, Logo, Checkbox } from '../components/ui';
-import { Plus, Trash2, Edit, ArrowUp, ArrowDown, Eye, EyeOff, Loader2, ListMusic, Lock, Sparkles, Radio, Clock, CheckCircle2 } from 'lucide-react';
+import { Plus, Trash2, Edit, ArrowUp, ArrowDown, Eye, EyeOff, Loader2, ListMusic, Lock, Sparkles, Radio, Clock, CheckCircle2, RefreshCw } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
 import PlaylistTracksModal, { skippedTracksOf } from '../components/PlaylistTracksModal';
 import FeedPublishModal from '../components/FeedPublishModal';
+import VideoRematchModal from '../components/VideoRematchModal';
 import { useAdmin } from '../context/AdminContext';
 import { useToast } from '../context/ToastContext';
 import './CurationsPage.css';
@@ -58,6 +59,8 @@ export default function CurationsPage() {
   const [preview, setPreview] = useState(null);
   // 제목을 정해 게시할 외부 피드 플레이리스트
   const [publishTarget, setPublishTarget] = useState(null);
+  // 수록곡 유튜브 영상 다시 매칭 창
+  const [isRematchOpen, setIsRematchOpen] = useState(false);
   // 외부 피드 탭에서 고른 플레이리스트 id
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -441,6 +444,15 @@ export default function CurationsPage() {
             </div>
 
             <div className="curation-toolbar-actions">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setIsRematchOpen(true)}
+                leadingIcon={<RefreshCw size={14} />}
+                title="큐레이션 수록곡의 유튜브 영상을 지금 매칭 규칙으로 다시 찾습니다"
+              >
+                영상 다시 매칭
+              </Button>
               <Button
                 size="sm"
                 variant="primary"
@@ -832,6 +844,13 @@ export default function CurationsPage() {
               </table>
             </div>
           )}
+      <VideoRematchModal
+        isOpen={isRematchOpen}
+        onClose={() => setIsRematchOpen(false)}
+        playlists={playlists}
+        adminKey={adminKey}
+        onApplied={() => fetchPlaylists(adminKey, true)}
+      />
       <FeedPublishModal
         playlist={publishTarget}
         onClose={() => setPublishTarget(null)}
