@@ -449,9 +449,9 @@ export default function CurationsPage() {
                 variant="secondary"
                 onClick={() => setIsRematchOpen(true)}
                 leadingIcon={<RefreshCw size={14} />}
-                title="큐레이션 수록곡의 유튜브 영상을 지금 매칭 규칙으로 다시 찾습니다"
+                title="영어 이름 곡을 한국어로 바꾸고, 수록곡 유튜브 영상을 지금 매칭 규칙으로 다시 찾습니다"
               >
-                영상 다시 매칭
+                곡 정보·영상 다시 매칭
               </Button>
               <Button
                 size="sm"

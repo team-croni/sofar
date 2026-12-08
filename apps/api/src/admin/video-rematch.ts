@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ChartService } from '../chart/chart.service';
+import { scoreAudioCandidate } from '../chart/youtube-match';
+import { findKoreanName, KoreanName } from './korean-metadata';
 
 /**
  * 큐레이션 플레이리스트 수록곡의 유튜브 영상을 현재 매칭 규칙으로 다시 고른다.
@@ -58,6 +60,8 @@ export interface RematchItem {
   title: string;
   artist: string;
   status: RematchStatus;
+  /** 영어 이름으로 저장된 한국 곡이면 한국어 정식 이름 제안 */
+  rename?: KoreanName;
   from: { youtube_video_id: string; title?: string; score: number | null };
   to?: {
     youtube_video_id: string;
@@ -70,9 +74,17 @@ export interface RematchItem {
 
 export interface RematchChange {
   index: number;
-  from: string;
-  to: string;
+  /** 영상 교체: 지금 영상(from)과 새 영상(to) */
+  from?: string;
+  to?: string;
+  /** 이름 변경: 지금 이름(fromTitle·fromArtist)과 새 이름(title·artist) */
+  fromTitle?: string;
+  fromArtist?: string;
+  title?: string;
+  artist?: string;
 }
+
+const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 
 const norm = (s: string) =>
   (s || '')
@@ -166,18 +178,27 @@ export class VideoRematchService {
     };
     if (!title) return base;
 
-    // 수동 매칭(또는 저장된 매칭)이 있으면 재생 시 그 영상이 쓰이므로 건드리지 않는다
+    // 영어 이름으로 저장된 한국 곡은 한국어 정식 이름을 찾아 제안하고, 영상도 그 이름으로 찾는다
+    const rename = await findKoreanName(title, artist, (q, limit) =>
+      this.chartService.searchDomestic(q, limit),
+    ).catch(() => null);
+    const withRename: RematchItem = rename ? { ...base, rename } : base;
+    const searchTitle = rename?.title || title;
+    const searchArtist = rename?.artist || artist;
+
+    // 수동 매칭(또는 저장된 매칭)이 있으면 재생 시 그 영상이 쓰이므로 영상은 건드리지 않는다
     const mapping = await this.chartService.getSongMapping(
       `${artist} ${title}`.trim(),
       base.trackId || undefined,
     );
-    if (mapping?.youtube_video_id) return { ...base, status: 'mapped' };
+    if (mapping?.youtube_video_id) return { ...withRename, status: 'mapped' };
 
     const durationSec =
       Number(track?.durationSec) > 0
         ? Math.round(Number(track.durationSec))
-        : await this.originalDuration(title, artist);
-    const query = `${title} ${artist}`.trim();
+        : rename?.durationSec ||
+          (await this.originalDuration(searchTitle, searchArtist));
+    const query = `${searchTitle} ${searchArtist}`.trim();
     const results: any[] = await this.chartService.searchYoutubeKeyless(
       query,
       durationSec,
@@ -187,15 +208,40 @@ export class VideoRematchService {
       ? await this.chartService.pickPlayable(results.slice(0, 5))
       : null;
 
+    // 이름을 바꿨으면 지금 영상이 한국어 검색 결과에 없을 수 있다.
+    // 예전(영어) 검색 결과에서 찾아 같은 기준(한국어 검색어·원곡 길이)으로 다시 채점해 비교한다.
+    let compared = results;
+    let current = results.find((r) => r.youtube_video_id === currentVideoId);
+    if (!current && rename && currentVideoId) {
+      const oldResults: any[] = await this.chartService.searchYoutubeKeyless(
+        `${title} ${artist}`.trim(),
+        durationSec,
+      );
+      const old = oldResults.find((r) => r.youtube_video_id === currentVideoId);
+      if (old) {
+        current = {
+          ...old,
+          score: scoreAudioCandidate({
+            title: old.rawTitle,
+            channel: old.rawChannel,
+            badge: old.channelBadge,
+            targetDurationSec: durationSec,
+            candidateDurationSec: old.durationSec,
+            searchQuery: query,
+          }),
+        };
+        compared = [...results, current];
+      }
+    }
+
     const decision = decideRematch({
       currentVideoId,
       currentBlocked: this.chartService.isVideoBlocked(currentVideoId),
       best,
-      results,
+      results: compared,
     });
-    const current = results.find((r) => r.youtube_video_id === currentVideoId);
     return {
-      ...base,
+      ...withRename,
       status: decision.status,
       from: {
         youtube_video_id: currentVideoId,
@@ -233,8 +279,8 @@ export class VideoRematchService {
   }
 
   /**
-   * 적용: 미리보기에서 고른 변경만 저장한다.
-   * 그사이 수록곡이 바뀌었으면(같은 자리의 영상이 from과 다르면) 그 곡은 건너뛴다.
+   * 적용: 미리보기에서 고른 변경(영상 교체·한국어 이름)만 저장한다.
+   * 그사이 수록곡이 바뀌었으면(같은 자리의 영상·이름이 미리보기 때와 다르면) 그 곡은 건너뛴다.
    */
   async apply(playlistId: string, changes: RematchChange[]) {
     if (!Array.isArray(changes) || changes.length === 0) {
@@ -247,20 +293,57 @@ export class VideoRematchService {
 
     for (const c of changes) {
       const t = tracks[c?.index];
-      const valid =
-        t &&
-        /^[A-Za-z0-9_-]{11}$/.test(String(c?.to || '')) &&
-        String(t.youtube_video_id || '') === String(c?.from || '');
-      if (!valid) {
+      if (!t) {
         skipped++;
         continue;
       }
-      const oldId = String(t.youtube_video_id || '');
-      t.youtube_video_id = c.to;
-      // 유튜브 썸네일을 쓰던 곡만 새 영상 썸네일로 바꾸고, 앨범 커버는 그대로 둔다
-      for (const key of ['thumbnail', 'artwork', 'cover']) {
-        if (oldId && typeof t[key] === 'string' && t[key].includes(oldId)) {
-          t[key] = t[key].split(oldId).join(c.to);
+      const curTitle = String(t.custom_title || t.title || '').trim();
+      const curArtist = String(t.custom_artist || t.artist || '').trim();
+      const wantsVideo = Boolean(c.to);
+      const wantsRename = Boolean(c.title && c.artist);
+      // 미리보기 뒤에 그 곡이 바뀌었으면(영상·이름이 미리보기 때와 다르면) 건너뛴다
+      const videoOk =
+        !wantsVideo ||
+        (VIDEO_ID.test(String(c.to)) &&
+          String(t.youtube_video_id || '') === String(c.from || ''));
+      const renameOk =
+        !wantsRename ||
+        (curTitle === String(c.fromTitle || '').trim() &&
+          curArtist === String(c.fromArtist || '').trim());
+      if ((!wantsVideo && !wantsRename) || !videoOk || !renameOk) {
+        skipped++;
+        continue;
+      }
+
+      if (wantsVideo) {
+        const oldId = String(t.youtube_video_id || '');
+        t.youtube_video_id = c.to;
+        // 유튜브 썸네일을 쓰던 곡만 새 영상 썸네일로 바꾸고, 앨범 커버는 그대로 둔다
+        for (const key of ['thumbnail', 'artwork', 'cover']) {
+          if (oldId && typeof t[key] === 'string' && t[key].includes(oldId)) {
+            t[key] = t[key].split(oldId).join(c.to);
+          }
+        }
+      }
+
+      if (wantsRename) {
+        const title = String(c.title).trim();
+        const artist = String(c.artist).trim();
+        // 수동 매칭은 "가수 곡명"으로 저장돼 있어, 이름이 바뀌어도 그대로 쓰이도록 새 이름으로 옮겨 둔다
+        const mapping = await this.chartService.getSongMapping(
+          `${curArtist} ${curTitle}`.trim(),
+        );
+        if (mapping?.youtube_video_id) {
+          await this.chartService.saveSongMapping({
+            query: `${artist} ${title}`,
+            youtube_video_id: mapping.youtube_video_id,
+            durationSec: mapping.durationSec || 0,
+          });
+        }
+        t.custom_title = title;
+        t.custom_artist = artist;
+        if (typeof t.searchQuery === 'string' && t.searchQuery) {
+          t.searchQuery = `${artist} ${title}`;
         }
       }
       applied++;
@@ -285,7 +368,7 @@ export class VideoRematchService {
         throw new BadRequestException('변경을 저장하지 못했습니다.');
       }
       this.logger.log(
-        `[Rematch] ${playlist.id}: ${applied}곡 영상 교체, ${skipped}곡 건너뜀`,
+        `[Rematch] ${playlist.id}: ${applied}곡 변경, ${skipped}곡 건너뜀`,
       );
     }
     return { playlistId: playlist.id, applied, skipped };

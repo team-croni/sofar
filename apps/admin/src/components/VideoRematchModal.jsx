@@ -9,8 +9,13 @@ const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 const thumb = (id) => (id ? `https://img.youtube.com/vi/${id}/mqdefault.jpg` : '');
 const watchUrl = (id) => `https://www.youtube.com/watch?v=${id}`;
 
+// 영상 교체 제안이 있거나, 영어 이름을 한국어로 바꾸자는 제안이 있는 곡
+const hasChange = (it) => it.status === 'change' || Boolean(it.rename);
+
 /**
- * 큐레이션 수록곡의 유튜브 영상을 현재 매칭 규칙으로 다시 고른다.
+ * 큐레이션 수록곡의 곡 정보·유튜브 영상을 현재 규칙으로 다시 고른다.
+ * - 영어 이름으로 저장된 한국 곡은 한국어 정식 이름을 제안한다
+ * - 영상은 (바뀐) 이름으로 다시 찾아 더 나은 영상이 있으면 제안한다
  * 1) 미리보기: 플레이리스트마다 바뀔 곡을 모아 보여 준다 (저장하지 않음)
  * 2) 적용: 체크한 곡만 저장한다
  */
@@ -31,13 +36,19 @@ export default function VideoRematchModal({ isOpen, onClose, playlists, adminKey
   const changes = useMemo(
     () =>
       results.flatMap((r) =>
-        r.items.filter((it) => it.status === 'change').map((it) => ({ ...it, playlistId: r.playlistId, playlistTitle: r.title })),
+        r.items.filter(hasChange).map((it) => ({ ...it, playlistId: r.playlistId, playlistTitle: r.title })),
       ),
     [results],
   );
   const counts = useMemo(() => {
-    const c = { keep: 0, mapped: 0, unknown: 0, no_result: 0 };
-    results.forEach((r) => r.items.forEach((it) => { if (c[it.status] !== undefined) c[it.status]++; }));
+    const c = { keep: 0, mapped: 0, unknown: 0, no_result: 0, rename: 0, video: 0 };
+    results.forEach((r) =>
+      r.items.forEach((it) => {
+        if (it.rename) c.rename++;
+        if (it.status === 'change') c.video++;
+        else if (!it.rename && c[it.status] !== undefined) c[it.status]++;
+      }),
+    );
     return c;
   }, [results]);
 
@@ -81,7 +92,7 @@ export default function VideoRematchModal({ isOpen, onClose, playlists, adminKey
     }
     if (cancelRef.current) return;
     const allChanges = collected.flatMap((r) =>
-      r.items.filter((it) => it.status === 'change').map((it) => `${r.playlistId}:${it.index}`),
+      r.items.filter(hasChange).map((it) => `${r.playlistId}:${it.index}`),
     );
     setSelected(new Set(allChanges));
     setProgress({ done: targets.length, total: targets.length, current: '' });
@@ -101,7 +112,11 @@ export default function VideoRematchModal({ isOpen, onClose, playlists, adminKey
     changes.forEach((c) => {
       if (!selected.has(`${c.playlistId}:${c.index}`)) return;
       if (!byPlaylist.has(c.playlistId)) byPlaylist.set(c.playlistId, []);
-      byPlaylist.get(c.playlistId).push({ index: c.index, from: c.from.youtube_video_id, to: c.to.youtube_video_id });
+      byPlaylist.get(c.playlistId).push({
+        index: c.index,
+        ...(c.status === 'change' && c.to ? { from: c.from.youtube_video_id, to: c.to.youtube_video_id } : {}),
+        ...(c.rename ? { fromTitle: c.title, fromArtist: c.artist, title: c.rename.title, artist: c.rename.artist } : {}),
+      });
     });
     if (byPlaylist.size === 0) return;
 
@@ -128,8 +143,8 @@ export default function VideoRematchModal({ isOpen, onClose, playlists, adminKey
     setPhase('done');
     if (failed > 0) showErrorToast(`${failed}곡은 저장하지 못했습니다.`);
     showSuccessToast(
-      `${applied}곡의 영상을 바꿨습니다.${skipped ? ` 그사이 수정된 ${skipped}곡은 건너뛰었습니다.` : ''}`,
-      '영상 다시 매칭',
+      `${applied}곡을 바꿨습니다.${skipped ? ` 그사이 수정된 ${skipped}곡은 건너뛰었습니다.` : ''}`,
+      '곡 정보·영상 다시 매칭',
     );
     onApplied?.();
   };
@@ -142,7 +157,7 @@ export default function VideoRematchModal({ isOpen, onClose, playlists, adminKey
       onClose={handleClose}
       size="lg"
       className="vrm-modal"
-      title="영상 다시 매칭"
+      title="곡 정보·영상 다시 매칭"
       footer={
         <div className="vrm-footer">
           {phase === 'idle' && (
@@ -191,10 +206,11 @@ export default function VideoRematchModal({ isOpen, onClose, playlists, adminKey
         {phase === 'idle' && (
           <div className="vrm-intro">
             <p>
-              큐레이션 플레이리스트 {targets.length}개의 수록곡을 지금 매칭 규칙으로 다시 찾습니다. 공식 음원·가사 영상을 우선하고, 뮤직비디오와
-              라이브는 뒤로 미룹니다.
+              큐레이션 플레이리스트 {targets.length}개의 수록곡을 다시 확인합니다. 영어 이름으로 저장된 한국 곡은 한국어 정식 이름으로 바꾸고,
+              영상은 공식 음원·가사 영상을 우선해 다시 찾습니다. 뮤직비디오·라이브·노래방 영상은 뒤로 미룹니다.
             </p>
             <ul>
+              <li>해외 곡과 이미 한국어 이름인 곡은 이름을 바꾸지 않습니다.</li>
               <li>수동 매칭한 곡과, 검색 결과에 없는 직접 고른 영상은 바꾸지 않습니다.</li>
               <li>새 영상이 지금 영상보다 확실히 나을 때만 변경을 제안합니다.</li>
               <li>실시간 차트 장르 플레이리스트는 제외합니다.</li>
@@ -208,6 +224,8 @@ export default function VideoRematchModal({ isOpen, onClose, playlists, adminKey
             {phase !== 'scanning' && (
               <div className="vrm-summary">
                 <span>변경 제안 {changes.length}</span>
+                <span>한국어 이름 {counts.rename}</span>
+                <span>영상 교체 {counts.video}</span>
                 <span>그대로 {counts.keep}</span>
                 <span>수동 매칭 유지 {counts.mapped}</span>
                 <span>직접 고른 영상 유지 {counts.unknown}</span>
@@ -226,27 +244,46 @@ export default function VideoRematchModal({ isOpen, onClose, playlists, adminKey
                         checked={selected.has(key)}
                         onChange={() => toggle(key)}
                         disabled={phase !== 'ready'}
-                        aria-label={`${c.title} 영상 교체`}
+                        aria-label={`${c.title} 변경 적용`}
                       />
                       <div className="vrm-song">
-                        <div className="vrm-song-title">{c.title}</div>
-                        <div className="vrm-song-meta">
-                          {c.artist} · {c.playlistTitle}
-                        </div>
+                        {c.rename ? (
+                          <>
+                            <div className="vrm-song-title">
+                              <span className="vrm-old-name">{c.title}</span> → {c.rename.title}
+                            </div>
+                            <div className="vrm-song-meta">
+                              <span className="vrm-old-name">{c.artist}</span> → {c.rename.artist} · {c.playlistTitle}
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="vrm-song-title">{c.title}</div>
+                            <div className="vrm-song-meta">
+                              {c.artist} · {c.playlistTitle}
+                            </div>
+                          </>
+                        )}
                       </div>
-                      <a className="vrm-video" href={watchUrl(c.from.youtube_video_id)} target="_blank" rel="noreferrer" title={c.from.title || c.from.youtube_video_id}>
-                        <img src={thumb(c.from.youtube_video_id)} alt="" />
-                        <span>{c.from.title || c.from.youtube_video_id || '영상 없음'}</span>
-                      </a>
-                      <ArrowRight size={14} className="vrm-arrow" />
-                      <a className="vrm-video is-new" href={watchUrl(c.to.youtube_video_id)} target="_blank" rel="noreferrer" title={c.to.title}>
-                        <img src={thumb(c.to.youtube_video_id)} alt="" />
-                        <span>
-                          {c.to.title}
-                          {c.to.channel ? ` · ${c.to.channel}` : ''}
-                        </span>
-                        <ExternalLink size={11} />
-                      </a>
+                      {c.status === 'change' && c.to ? (
+                        <>
+                          <a className="vrm-video" href={watchUrl(c.from.youtube_video_id)} target="_blank" rel="noreferrer" title={c.from.title || c.from.youtube_video_id}>
+                            <img src={thumb(c.from.youtube_video_id)} alt="" />
+                            <span>{c.from.title || c.from.youtube_video_id || '영상 없음'}</span>
+                          </a>
+                          <ArrowRight size={14} className="vrm-arrow" />
+                          <a className="vrm-video is-new" href={watchUrl(c.to.youtube_video_id)} target="_blank" rel="noreferrer" title={c.to.title}>
+                            <img src={thumb(c.to.youtube_video_id)} alt="" />
+                            <span>
+                              {c.to.title}
+                              {c.to.channel ? ` · ${c.to.channel}` : ''}
+                            </span>
+                            <ExternalLink size={11} />
+                          </a>
+                        </>
+                      ) : (
+                        <span className="vrm-video-keep">영상은 그대로</span>
+                      )}
                     </li>
                   );
                 })}
