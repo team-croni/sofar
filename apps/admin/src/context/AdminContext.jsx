@@ -1,5 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import { isInRecommendTab } from '../components/playlist-editor/editorUtils';
+import {
+  isInRecommendTab,
+  isAwaitingReview,
+  isUserAwaitingReview,
+} from '../components/playlist-editor/editorUtils';
 
 const AdminContext = createContext(null);
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
@@ -524,9 +528,10 @@ export function AdminProvider({ children }) {
     theme: visible.filter((p) => p.category === 'theme').length,
     genre: visible.filter((p) => p.category === 'genre').length,
     recommend: visible.filter(isInRecommendTab).length,
-    feed: visible.filter((p) => p.source === 'curation_feed').length,
-    feed_pending: visible.filter((p) => p.source === 'curation_feed' && !p.is_active).length,
-    user_shared: userPlaylists.length,
+    // 검토 대기: 아직 앱에 보이지 않는 큐레이션 + 운영 계정의 비공개 플레이리스트
+    review:
+      visible.filter(isAwaitingReview).length + userPlaylists.filter(isUserAwaitingReview).length,
+    user_shared: userPlaylists.filter((p) => !isUserAwaitingReview(p)).length,
     users: users.length,
     searchKeywords: searchRankingData.stats?.totalKeywordsCount || 0,
     };

@@ -22,3 +22,12 @@ export const CATEGORY_LABELS = { theme: '테마', genre: '장르', recommend: '�
  */
 export const isInRecommendTab = (p) =>
   p?.category === 'recommend' || p?.show_in_recommend === true || p?.source === 'curation_feed';
+
+/**
+ * 검토 대기인 sofar 큐레이션: 아직 앱에 보이지 않는 것 (외부 피드 승인 대기, 숨겨 둔 큐레이션).
+ * 실시간 차트 같은 시스템 플레이리스트는 늘 보이므로 빼고 센다.
+ */
+export const isAwaitingReview = (p) => Boolean(p) && !p.is_system && !p.is_active;
+
+/** 검토 대기인 유저 플레이리스트: 운영 계정이 만들고 아직 공개하지 않은 것 */
+export const isUserAwaitingReview = (p) => Boolean(p?.owner_managed) && p.is_public === false;

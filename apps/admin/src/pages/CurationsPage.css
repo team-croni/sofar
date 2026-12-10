@@ -767,7 +767,8 @@
 }
 
 .col-actions {
-  width: 120px;
+  /* 노출 바꾸기 글자 버튼 + 편집·삭제 아이콘 */
+  width: 190px;
   text-align: center;
   white-space: nowrap;
 }
@@ -1308,6 +1309,40 @@
   font-size: 0.68rem;
 }
 
+/* 운영 계정 표시 (공유·검토 대기 표의 소유자 칸) */
+.badge-managed {
+  margin-left: 0.35rem;
+  font-size: 0.62rem;
+  vertical-align: middle;
+}
+
+/* 검토 대기: sofar 큐레이션 / 운영 계정 플레이리스트 묶음 */
+.review-section + .review-section {
+  margin-top: 1.75rem;
+}
+
+.review-section-title {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0 0 0.6rem;
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.review-section-count {
+  color: var(--text-tertiary, var(--text-secondary));
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.review-section-desc {
+  margin: -0.2rem 0 0.7rem;
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+}
+
 .admin-category-tabs {
   align-items: center;
 }
@@ -1420,4 +1455,22 @@
   pointer-events: none;
   z-index: 20;
   white-space: nowrap;
+}
+
+/* 관리 열의 노출 바꾸기 버튼: 아이콘 버튼 옆의 작은 글자 버튼 */
+.exposure-action {
+  white-space: nowrap;
+  padding-inline: 0.5rem;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+/* 앱에 보이게 하는 동작(노출하기·공개하기·게시하기)은 포인트 색, 숨기기는 회색 */
+.exposure-action.is-positive {
+  color: var(--primary-warm);
+  font-weight: 600;
+}
+
+.status-badge.static.pending {
+  display: inline-flex;
 }

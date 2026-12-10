@@ -11,7 +11,12 @@ import { useAdmin } from '../context/AdminContext';
 import { useToast } from '../context/ToastContext';
 import './CurationsPage.css';
 import PageLoading from '../components/PageLoading';
-import { CATEGORY_LABELS, isInRecommendTab } from '../components/playlist-editor/editorUtils';
+import {
+  CATEGORY_LABELS,
+  isInRecommendTab,
+  isAwaitingReview,
+  isUserAwaitingReview,
+} from '../components/playlist-editor/editorUtils';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 const WEB_URL = import.meta.env.VITE_WEB_URL || 'http://localhost:5173';
@@ -24,13 +29,39 @@ const isFeedPending = (p) => p.source === 'curation_feed' && !p.is_active;
 /** 외부 피드 플레이리스트의 카테고리 키 (externalId = cf:<key>) */
 const feedCategoryKey = (p) => String(p.external_id || '').replace(/^cf:/, '');
 
+/** 노출 상태 칸: 지금 상태만 보여 준다 (누를 수 없음). 바꾸는 버튼은 관리 열에 작게 둔다 */
+function ExposureCell({ tone, icon, label, stateTitle }) {
+  return (
+    <span className={`status-badge static ${tone}`} title={stateTitle}>
+      {icon}
+      <span>{label}</span>
+    </span>
+  );
+}
+
+/** 관리 열의 노출 바꾸기 버튼: 작은 글자 버튼 (누르면 일어날 일을 적는다) */
+function ExposureAction({ label, onClick, title, positive = false }) {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className={`exposure-action ${positive ? 'is-positive' : ''}`}
+      onClick={onClick}
+      title={title}
+    >
+      {label}
+    </Button>
+  );
+}
+
 export default function CurationsPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  // 상황 분류는 테마로 합쳤다: 예전 주소(?category=situation)는 테마로 연다
+  // 예전 주소: 상황(?category=situation)은 테마로, 외부 피드(?category=feed)는 검토 대기로 연다
+  const LEGACY_TABS = { situation: 'theme', feed: 'review' };
   const rawCategory = searchParams.get('category');
-  const categoryParam = rawCategory === 'situation' ? 'theme' : rawCategory;
+  const categoryParam = LEGACY_TABS[rawCategory] || rawCategory;
   const { showErrorToast, showSuccessToast } = useToast();
 
   const {
@@ -61,7 +92,7 @@ export default function CurationsPage() {
   const [publishTarget, setPublishTarget] = useState(null);
   // 수록곡 유튜브 영상 다시 매칭 창
   const [isRematchOpen, setIsRematchOpen] = useState(false);
-  // 외부 피드 탭에서 고른 플레이리스트 id
+  // 검토 대기에서 고른 외부 피드 플레이리스트 id
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
 
@@ -136,6 +167,7 @@ export default function CurationsPage() {
   const handleToggleUserActive = async (playlist) => {
     const currentActive = playlist.is_active !== false && playlist.is_public !== false;
     const newStatus = !currentActive;
+    if (newStatus && !window.confirm(`'${playlist.title}'을(를) 공개할까요?\n앱 홈 추천 탭과 채널에 보이게 됩니다.`)) return;
     try {
       const res = await fetch(`${API_BASE}/api/admin/user-playlists/${playlist.id}`, {
         method: 'PATCH',
@@ -185,6 +217,7 @@ export default function CurationsPage() {
 
   const handleToggleActive = async (playlist) => {
     const newStatus = !playlist.is_active;
+    if (newStatus && !window.confirm(`'${playlist.title}'을(를) 앱에 노출할까요?`)) return;
     try {
       const res = await fetch(`${API_BASE}/api/admin/playlists/${playlist.id}`, {
         method: 'PATCH',
@@ -345,16 +378,21 @@ export default function CurationsPage() {
   const visiblePlaylists = playlists;
   const filteredPlaylists = playlists.filter((item) => {
     if (activeTab === 'all') return true;
-    if (activeTab === 'feed') return item.source === 'curation_feed';
+    // 검토 대기: 아직 앱에 보이지 않는 것 (외부 피드 승인 대기, 숨겨 둔 큐레이션)
+    if (activeTab === 'review') return isAwaitingReview(item);
     // 추천: 앱 홈 '추천' 탭에 보이는 것 (추천 분류 + 추천 탭에도 노출 + 외부 피드)
     if (activeTab === 'recommend') return isInRecommendTab(item);
     return item.category === activeTab;
   });
 
-  const feedPlaylists = playlists.filter((item) => item.source === 'curation_feed');
   const feedPendingIds = playlists.filter(isFeedPending).map((item) => item.id);
   const feedPendingCount = feedPendingIds.length;
-  const selectableIds = feedPlaylists.map((item) => item.id);
+  // 검토 대기에서 고를 수 있는 것: 외부 피드 플레이리스트 (일괄 게시·삭제)
+  const selectableIds = filteredPlaylists.filter((item) => item.source === 'curation_feed').map((item) => item.id);
+  // 공유 탭에는 공개된 것만, 운영 계정의 비공개 플레이리스트는 검토 대기에
+  const sharedPlaylists = userPlaylists.filter((item) => !isUserAwaitingReview(item));
+  const reviewUserPlaylists = userPlaylists.filter(isUserAwaitingReview);
+  const reviewCount = playlists.filter(isAwaitingReview).length + reviewUserPlaylists.length;
   const allSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedIds.has(id));
 
   const getTabLabel = (tab) => {
@@ -363,9 +401,365 @@ export default function CurationsPage() {
       case 'genre': return '장르별 큐레이션';
       case 'recommend': return '추천 탭 큐레이션';
       case 'user_shared': return '공유 플레이리스트';
-      case 'feed': return '외부 피드 큐레이션';
+      case 'review': return '검토 대기';
       default: return '전체 큐레이션';
     }
+  };
+
+  /** 유저 플레이리스트 표 (공유 탭, 검토 대기의 운영 계정 플레이리스트) */
+  const renderUserTable = (list) => (
+        <div className="admin-table-card">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>플레이리스트</th>
+                <th className="col-author">소유자</th>
+                <th className="col-track-count">곡 수</th>
+                <th className="col-status">노출 상태</th>
+                <th className="col-actions">관리</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((item) => {
+                const tracksCount = Array.isArray(item.tracks) ? item.tracks.length : 0;
+                const isExposed = item.is_active !== false && item.is_public !== false;
+                return (
+                  <tr key={item.id}>
+                    <td>
+                      <div
+                        className="playlist-cover-cell clickable"
+                        {...openPreviewProps(item, `/playlist/${item.id}?type=user`)}
+                      >
+                        {item.cover || item.cover_url ? (
+                          <img
+                            src={coverImageSrc(item.cover || item.cover_url)}
+                            alt={item.title}
+                            className="playlist-cover-img"
+                            onError={(e) => { e.target.style.display = 'none'; }}
+                          />
+                        ) : (
+                          <div className="playlist-cover-img">
+                            <ListMusic size={16} />
+                          </div>
+                        )}
+                        <div className="playlist-title-info">
+                          <span className="playlist-title-text">{item.title}</span>
+                          <span className="playlist-subtitle-text">
+                            {item.description || '유저 플레이리스트'}
+                          </span>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="text-center">
+                      <div className="author-info-cell">
+                        <span className="author-nickname">
+                          {item.owner_nickname || item.user_nickname || item.author || '익명'}
+                            {item.owner_managed && (
+                              <Badge variant="secondary" className="badge-managed" title="관리자가 운영하는 계정">
+                                운영
+                              </Badge>
+                            )}
+                          </span>
+                        {item.owner_handle && <span className="author-user-id">@{item.owner_handle}</span>}
+                      </div>
+                    </td>
+                    <td className="col-track-count text-center">
+                      {tracksCount}곡
+                    </td>
+                    <td className="text-center">
+                      {isExposed ? (
+                        <ExposureCell
+                          tone="active"
+                          icon={<Eye size={12} />}
+                          label="공개 중"
+                          stateTitle="앱에 보이는 중"
+                        />
+                      ) : (
+                        <ExposureCell
+                          tone="inactive"
+                          icon={<EyeOff size={12} />}
+                          label="비공개"
+                          stateTitle="아직 앱에 보이지 않음"
+                        />
+                      )}
+                    </td>
+                    <td className="text-right">
+                      <div className="action-row">
+                        <ExposureAction
+                          label={isExposed ? '숨기기' : '공개하기'}
+                          positive={!isExposed}
+                          onClick={() => handleToggleUserActive(item)}
+                          title={isExposed ? '비공개로 돌려 앱에서 숨깁니다' : '공개해 앱 홈 추천 탭과 채널에 보이게 합니다'}
+                        />
+                        <Button
+                          variant="secondary"
+                          size="md"
+                          leadingIcon={<Edit size={16} />}
+                          onClick={() => navigate(`/playlist/${item.id}?type=user`)}
+                        >
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="md"
+                          leadingIcon={<Trash2 size={16} />}
+                          onClick={() => handleDeleteUserPlaylist(item.id, item.title)}
+                        >
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+  );
+
+  /**
+   * sofar 큐레이션 표. selectMode면 순서 칸 대신 외부 피드 플레이리스트 선택 칸을 보여 준다.
+   * 고를 수 있는 외부 피드 플레이리스트가 없으면 그 칸을 아예 빼서 빈 칸이 남지 않게 한다.
+   */
+  const renderCuratedTable = (list, selectMode) => {
+    const showFirstCol = !selectMode || list.some((item) => item.source === 'curation_feed');
+    return (
+        <div className="admin-table-card">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                {showFirstCol && (
+                <th className="col-order">
+                  {selectMode ? (
+                    <Checkbox
+                      id="feed-select-all"
+                      className="feed-select"
+                      checked={allSelected}
+                      disabled={selectableIds.length === 0}
+                      onChange={() => setSelectedIds(allSelected ? new Set() : new Set(selectableIds))}
+                      aria-label="외부 피드 플레이리스트 모두 선택"
+                      title="외부 피드로 받은 플레이리스트만 고를 수 있습니다 (게시·삭제)"
+                    />
+                  ) : (
+                    '순서'
+                  )}
+                </th>
+                )}
+                <th>플레이리스트</th>
+                <th className="col-category">카테고리</th>
+                <th className="col-track-count">곡 수</th>
+                <th className="col-status">노출 상태</th>
+                <th className="col-actions">관리</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((item, index) => {
+                const tracksCount = Array.isArray(item.tracks) ? item.tracks.length : 0;
+                const isSystem = Boolean(item.is_system);
+                const isFeed = item.source === 'curation_feed';
+                const isPending = isFeedPending(item);
+                const skippedCount = isFeed ? skippedTracksOf(item).length : 0;
+
+                return (
+                  <tr
+                    key={item.id}
+                    className={isSystem ? 'system-curation-row' : ''}
+                  >
+                    {showFirstCol && (
+                    <td className="text-center">
+                      {selectMode ? (
+                        isFeed && (
+                          <Checkbox
+                            id={`feed-select-${item.id}`}
+                            className="feed-select"
+                            checked={selectedIds.has(item.id)}
+                            onChange={() => toggleSelected(item.id)}
+                            aria-label={`'${item.title}' 선택`}
+                          />
+                        )
+                      ) : isSystem ? (
+                        <span className="system-fixed-tag" title="시스템 기본 연동 플레이리스트 (실시간 자동 차트)">
+                          <Lock size={13} />
+                        </span>
+                      ) : (
+                        <div className="order-btn-group justify-center">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="order-btn"
+                            disabled={index === 0}
+                            onClick={() => handleMove(index, 'up')}
+                            title="위로 이동"
+                            leadingIcon={<ArrowUp size={13} />}
+                          />
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="order-btn"
+                            disabled={index === list.length - 1}
+                            onClick={() => handleMove(index, 'down')}
+                            title="아래로 이동"
+                            leadingIcon={<ArrowDown size={13} />}
+                          />
+                        </div>
+                      )}
+                    </td>
+                    )}
+                    <td>
+                      <div
+                        className="playlist-cover-cell clickable"
+                        {...openPreviewProps(item, isSystem ? null : `/playlist/${item.id}`)}
+                      >
+                        {item.cover || item.cover_url ? (
+                          <img
+                            src={coverImageSrc(item.cover || item.cover_url)}
+                            alt={item.title}
+                            className="playlist-cover-img"
+                            onError={(e) => { e.target.style.display = 'none'; }}
+                          />
+                        ) : (
+                          <div className="playlist-cover-img">
+                            <ListMusic size={16} />
+                          </div>
+                        )}
+                        <div className="playlist-title-info">
+                          <div className="playlist-title-header-row">
+                            <span className="playlist-title-text">{item.title}</span>
+                            {isFeed && (
+                              <Badge
+                                variant="primary"
+                                className="badge-feed"
+                                title="외부 큐레이션 피드로 받은 플레이리스트"
+                              >
+                                {FEED_ORIGIN_LABELS[item.external_meta?.origin] || '피드'}
+                              </Badge>
+                            )}
+                          </div>
+                          <span className="playlist-subtitle-text">
+                            {isFeed && item.external_meta?.concept
+                              ? `${item.external_meta.concept} · ${item.subtitle || ''}`
+                              : item.subtitle || item.category_label || 'sofar'}
+                          </span>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="text-center">
+                      {isSystem ? (
+                        <Badge variant="primary" className="badge-system-auto">
+                          시스템
+                        </Badge>
+                      ) : (
+                        <Badge variant="secondary">
+                          {CATEGORY_LABELS[item.category] || '테마'}
+                          {/* 장르·테마인데 추천 탭에도 보이는 것 */}
+                          {item.category !== 'recommend' && item.show_in_recommend ? ' · 추천' : ''}
+                          {/* 계절·기념일 플레이리스트는 노출 기간을 함께 보여 준다 */}
+                          {item.season_start && item.season_end
+                            ? ` · ${item.season_start}~${item.season_end}`
+                            : ''}
+                        </Badge>
+                      )}
+                    </td>
+                    <td className="col-track-count text-center">
+                      {tracksCount}곡
+                      {skippedCount > 0 && (
+                        <span className="track-skipped-note" title="피드로 받았지만 저장하지 않은 곡 (플레이리스트를 누르면 목록이 보입니다)">
+                          {skippedCount}곡 빠짐
+                        </span>
+                      )}
+                    </td>
+                    <td className="text-center">
+                      {isSystem ? (
+                        <div className="status-badge active static" title="실시간 음원 차트 자동 연동 중">
+                          <Radio size={12} />
+                          <span>실시간</span>
+                        </div>
+                      ) : isPending ? (
+                        <ExposureCell
+                          tone="pending"
+                          icon={<Clock size={12} />}
+                          label="승인 대기"
+                          stateTitle="외부 피드로 받아 아직 게시하지 않음"
+                        />
+                      ) : item.is_active ? (
+                        <ExposureCell
+                          tone="active"
+                          icon={<Eye size={12} />}
+                          label="노출 중"
+                          stateTitle="앱에 보이는 중"
+                        />
+                      ) : (
+                        <ExposureCell
+                          tone="inactive"
+                          icon={<EyeOff size={12} />}
+                          label="숨김"
+                          stateTitle="아직 앱에 보이지 않음"
+                        />
+                      )}
+                    </td>
+                    <td className="text-center">
+                      {isSystem ? (
+                        <Button
+                          variant="secondary"
+                          size="md"
+                          leadingIcon={<Eye size={16} />}
+                          onClick={() => navigate(`/playlist/${item.id}?readonly=true`)}
+                          title="실시간 수록곡 목록 미리보기"
+                        >
+                        </Button>
+                      ) : (
+                        <div className="action-row">
+                          {isPending ? (
+                            <ExposureAction
+                              label="게시하기"
+                              positive
+                              onClick={() => setPublishTarget(item)}
+                              title="제목을 정해 앱에 게시합니다"
+                            />
+                          ) : (
+                            <ExposureAction
+                              label={item.is_active ? '숨기기' : '노출하기'}
+                              positive={!item.is_active}
+                              onClick={() => handleToggleActive(item)}
+                              title={item.is_active ? '앱에서 숨깁니다' : '앱에 보이게 합니다'}
+                            />
+                          )}
+                          <Button
+                            variant="secondary"
+                            size="md"
+                            leadingIcon={<Edit size={16} />}
+                            onClick={() => navigate(`/playlist/${item.id}`)}
+                          >
+                          </Button>
+                          {isFeed ? (
+                            <Button
+                              variant="danger"
+                              size="md"
+                              disabled={bulkBusy}
+                              leadingIcon={<Trash2 size={16} />}
+                              onClick={() => handleRemoveFeed(item)}
+                              title="삭제"
+                              data-key={feedCategoryKey(item)}
+                              aria-label={`'${item.title}' 삭제`}
+                            >
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="danger"
+                              size="md"
+                              leadingIcon={<Trash2 size={16} />}
+                              onClick={() => handleDelete(item.id, item.title)}
+                            >
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+    );
   };
 
   return (
@@ -413,23 +807,17 @@ export default function CurationsPage() {
                   {visiblePlaylists.filter(isInRecommendTab).length}
                 </span>
               </button>
-              {/* 위는 카테고리별, 아래는 들어온 경로별 묶음 */}
+              {/* 위는 앱에서 보이는 자리별, 아래는 검토할 것과 유저가 만든 것 */}
               <span className="admin-tab-divider" aria-hidden="true" />
               <button
-                className={`admin-tab-btn ${activeTab === 'feed' ? 'active' : ''}`}
-                onClick={() => handleTabChange('feed')}
-                title={
-                  feedPendingCount > 0
-                    ? `외부 큐레이션 피드로 받은 플레이리스트 (승인 대기 ${feedPendingCount}개)`
-                    : '외부 큐레이션 피드로 받은 플레이리스트'
-                }
+                className={`admin-tab-btn ${activeTab === 'review' ? 'active' : ''}`}
+                onClick={() => handleTabChange('review')}
+                title="아직 앱에 보이지 않는 플레이리스트 (외부 피드 승인 대기, 숨겨 둔 큐레이션, 운영 계정의 비공개 플레이리스트)"
               >
-                <span>외부 피드</span>
-                <span className="admin-tab-badge">
-                  {feedPlaylists.length}
-                </span>
-                {feedPendingCount > 0 && (
-                  <span className="pending-dot" role="img" aria-label={`승인 대기 ${feedPendingCount}개`} />
+                <span>검토 대기</span>
+                <span className="admin-tab-badge">{reviewCount}</span>
+                {reviewCount > 0 && (
+                  <span className="pending-dot" role="img" aria-label={`검토 대기 ${reviewCount}개`} />
                 )}
               </button>
               <button
@@ -438,7 +826,7 @@ export default function CurationsPage() {
               >
                 <span>유저 공유</span>
                 <span className="admin-tab-badge">
-                  {userPlaylists.length}
+                  {sharedPlaylists.length}
                 </span>
               </button>
             </div>
@@ -464,7 +852,7 @@ export default function CurationsPage() {
             </div>
           </div>
 
-          {activeTab === 'feed' && feedPendingCount > 0 && (
+          {activeTab === 'review' && feedPendingCount > 0 && (
             <div className="feed-pending-notice">
               <span className="pending-dot" aria-hidden="true" />
               <span>
@@ -482,7 +870,7 @@ export default function CurationsPage() {
             </div>
           )}
 
-          {activeTab === 'feed' && selectedIds.size > 0 && (
+          {activeTab === 'review' && selectedIds.size > 0 && (
             <div className="feed-bulk-bar" role="region" aria-label="선택한 플레이리스트 일괄 처리">
               <span className="feed-bulk-count">{selectedIds.size}개 선택됨</span>
               <Button
@@ -512,337 +900,52 @@ export default function CurationsPage() {
           {activeTab === 'user_shared' ? (
             isUserLoading ? (
               <PageLoading message="공유 플레이리스트를 불러오고 있습니다" />
-            ) : userPlaylists.length === 0 ? (
+            ) : sharedPlaylists.length === 0 ? (
               <div className="empty-state">
                 <ListMusic size={32} className="empty-state-icon" />
                 <p className="empty-state-text">등록된 공유 플레이리스트가 없습니다.</p>
               </div>
             ) : (
-              <div className="admin-table-card">
-                <table className="admin-table">
-                  <thead>
-                    <tr>
-                      <th>플레이리스트</th>
-                      <th className="col-author">소유자</th>
-                      <th className="col-track-count">곡 수</th>
-                      <th className="col-status">유저 공유</th>
-                      <th className="col-status">홈 노출</th>
-                      <th className="col-actions">관리</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {userPlaylists.map((item) => {
-                      const tracksCount = Array.isArray(item.tracks) ? item.tracks.length : 0;
-                      const isExposed = item.is_active !== false && item.is_public !== false;
-                      return (
-                        <tr key={item.id}>
-                          <td>
-                            <div
-                              className="playlist-cover-cell clickable"
-                              {...openPreviewProps(item, `/playlist/${item.id}?type=user`)}
-                            >
-                              {item.cover || item.cover_url ? (
-                                <img
-                                  src={coverImageSrc(item.cover || item.cover_url)}
-                                  alt={item.title}
-                                  className="playlist-cover-img"
-                                  onError={(e) => { e.target.style.display = 'none'; }}
-                                />
-                              ) : (
-                                <div className="playlist-cover-img">
-                                  <ListMusic size={16} />
-                                </div>
-                              )}
-                              <div className="playlist-title-info">
-                                <span className="playlist-title-text">{item.title}</span>
-                                <span className="playlist-subtitle-text">
-                                  {item.description || '유저 플레이리스트'}
-                                </span>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="text-center">
-                            <div className="author-info-cell">
-                              <span className="author-nickname">
-                                {item.owner_nickname || item.user_nickname || item.author || '익명'}
-                              </span>
-                              {item.owner_handle && <span className="author-user-id">@{item.owner_handle}</span>}
-                            </div>
-                          </td>
-                          <td className="col-track-count text-center">
-                            {tracksCount}곡
-                          </td>
-                          <td className="text-center">
-                            <div className="status-badge active static" title="유저가 설정한 공유 상태">
-                              <Eye size={12} />
-                              <span>공개 중</span>
-                            </div>
-                          </td>
-                          <td className="text-center">
-                            <button
-                              type="button"
-                              className={`status-badge clickable ${isExposed ? 'active' : 'inactive'}`}
-                              onClick={() => handleToggleUserActive(item)}
-                              title="클릭하여 메인 앱 홈 패널 노출/숨김 변경"
-                            >
-                              {isExposed ? <Eye size={12} /> : <EyeOff size={12} />}
-                              <span>{isExposed ? '노출 중' : '숨김'}</span>
-                            </button>
-                          </td>
-                          <td className="text-right">
-                            <div className="action-row">
-                              <Button
-                                variant="secondary"
-                                size="md"
-                                leadingIcon={<Edit size={16} />}
-                                onClick={() => navigate(`/playlist/${item.id}?type=user`)}
-                              >
-                              </Button>
-                              <Button
-                                variant="danger"
-                                size="md"
-                                leadingIcon={<Trash2 size={16} />}
-                                onClick={() => handleDeleteUserPlaylist(item.id, item.title)}
-                              >
-                              </Button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              renderUserTable(sharedPlaylists)
             )
           ) : isLoading ? (
             <PageLoading message="플레이리스트를 불러오고 있습니다" />
+          ) : activeTab === 'review' ? (
+            reviewCount === 0 ? (
+              <div className="empty-state">
+                <CheckCircle2 size={40} className="empty-state-icon" />
+                <p className="empty-state-text">검토할 플레이리스트가 없습니다.</p>
+              </div>
+            ) : (
+              <>
+                {filteredPlaylists.length > 0 && (
+                  <section className="review-section">
+                    <h3 className="review-section-title">
+                      sofar 큐레이션 <span className="review-section-count">{filteredPlaylists.length}</span>
+                    </h3>
+                    {renderCuratedTable(filteredPlaylists, true)}
+                  </section>
+                )}
+                {reviewUserPlaylists.length > 0 && (
+                  <section className="review-section">
+                    <h3 className="review-section-title">
+                      운영 계정 플레이리스트 <span className="review-section-count">{reviewUserPlaylists.length}</span>
+                    </h3>
+                    <p className="review-section-desc">
+                      아직 비공개입니다. 관리 열의 &lsquo;공개하기&rsquo;를 누르면 앱 홈 추천 탭과 채널에 보입니다.
+                    </p>
+                    {renderUserTable(reviewUserPlaylists)}
+                  </section>
+                )}
+              </>
+            )
           ) : filteredPlaylists.length === 0 ? (
             <div className="empty-state">
               <ListMusic size={40} className="empty-state-icon" />
               <p className="empty-state-text">등록된 플레이리스트가 없습니다.</p>
             </div>
           ) : (
-            <div className="admin-table-card">
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th className="col-order">
-                      {activeTab === 'feed' ? (
-                        <Checkbox
-                          id="feed-select-all"
-                          className="feed-select"
-                          checked={allSelected}
-                          disabled={selectableIds.length === 0}
-                          onChange={() => setSelectedIds(allSelected ? new Set() : new Set(selectableIds))}
-                          aria-label="외부 피드 플레이리스트 모두 선택"
-                        />
-                      ) : (
-                        '순서'
-                      )}
-                    </th>
-                    <th>플레이리스트</th>
-                    <th className="col-category">카테고리</th>
-                    <th className="col-track-count">곡 수</th>
-                    <th className="col-status">노출 여부</th>
-                    <th className="col-actions">관리</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredPlaylists.map((item, index) => {
-                    const tracksCount = Array.isArray(item.tracks) ? item.tracks.length : 0;
-                    const isSystem = Boolean(item.is_system);
-                    const isFeed = item.source === 'curation_feed';
-                    const isPending = isFeedPending(item);
-                    const skippedCount = isFeed ? skippedTracksOf(item).length : 0;
-
-                    return (
-                      <tr
-                        key={item.id}
-                        className={isSystem ? 'system-curation-row' : ''}
-                      >
-                        <td className="text-center">
-                          {activeTab === 'feed' ? (
-                            <Checkbox
-                              id={`feed-select-${item.id}`}
-                              className="feed-select"
-                              checked={selectedIds.has(item.id)}
-                              onChange={() => toggleSelected(item.id)}
-                              aria-label={`'${item.title}' 선택`}
-                            />
-                          ) : isSystem ? (
-                            <span className="system-fixed-tag" title="시스템 기본 연동 플레이리스트 (실시간 자동 차트)">
-                              <Lock size={13} />
-                            </span>
-                          ) : (
-                            <div className="order-btn-group justify-center">
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                className="order-btn"
-                                disabled={index === 0}
-                                onClick={() => handleMove(index, 'up')}
-                                title="위로 이동"
-                                leadingIcon={<ArrowUp size={13} />}
-                              />
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                className="order-btn"
-                                disabled={index === filteredPlaylists.length - 1}
-                                onClick={() => handleMove(index, 'down')}
-                                title="아래로 이동"
-                                leadingIcon={<ArrowDown size={13} />}
-                              />
-                            </div>
-                          )}
-                        </td>
-                        <td>
-                          <div
-                            className="playlist-cover-cell clickable"
-                            {...openPreviewProps(item, isSystem ? null : `/playlist/${item.id}`)}
-                          >
-                            {item.cover || item.cover_url ? (
-                              <img
-                                src={coverImageSrc(item.cover || item.cover_url)}
-                                alt={item.title}
-                                className="playlist-cover-img"
-                                onError={(e) => { e.target.style.display = 'none'; }}
-                              />
-                            ) : (
-                              <div className="playlist-cover-img">
-                                <ListMusic size={16} />
-                              </div>
-                            )}
-                            <div className="playlist-title-info">
-                              <div className="playlist-title-header-row">
-                                <span className="playlist-title-text">{item.title}</span>
-                                {isFeed && (
-                                  <Badge
-                                    variant="primary"
-                                    className="badge-feed"
-                                    title="외부 큐레이션 피드로 받은 플레이리스트"
-                                  >
-                                    {FEED_ORIGIN_LABELS[item.external_meta?.origin] || '피드'}
-                                  </Badge>
-                                )}
-                              </div>
-                              <span className="playlist-subtitle-text">
-                                {isFeed && item.external_meta?.concept
-                                  ? `${item.external_meta.concept} · ${item.subtitle || ''}`
-                                  : item.subtitle || item.category_label || 'sofar'}
-                              </span>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="text-center">
-                          {isSystem ? (
-                            <Badge variant="primary" className="badge-system-auto">
-                              시스템
-                            </Badge>
-                          ) : (
-                            <Badge variant="secondary">
-                              {CATEGORY_LABELS[item.category] || '테마'}
-                              {/* 장르·테마인데 추천 탭에도 보이는 것 */}
-                              {item.category !== 'recommend' && item.show_in_recommend ? ' · 추천' : ''}
-                              {/* 계절·기념일 플레이리스트는 노출 기간을 함께 보여 준다 */}
-                              {item.season_start && item.season_end
-                                ? ` · ${item.season_start}~${item.season_end}`
-                                : ''}
-                            </Badge>
-                          )}
-                        </td>
-                        <td className="col-track-count text-center">
-                          {tracksCount}곡
-                          {skippedCount > 0 && (
-                            <span className="track-skipped-note" title="피드로 받았지만 저장하지 않은 곡 (플레이리스트를 누르면 목록이 보입니다)">
-                              {skippedCount}곡 빠짐
-                            </span>
-                          )}
-                        </td>
-                        <td className="text-center">
-                          {isSystem ? (
-                            <div className="status-badge active static" title="실시간 음원 차트 자동 연동 중">
-                              <Radio size={12} />
-                              <span>실시간</span>
-                            </div>
-                          ) : isPending ? (
-                            <button
-                              type="button"
-                              className="status-badge clickable pending"
-                              onClick={() => setPublishTarget(item)}
-                              title="제목을 정해 메인 앱에 게시"
-                              aria-label={`'${item.title}' 제목 정하고 게시`}
-                            >
-                              <span className="status-badge-face idle">
-                                <Clock size={12} />
-                                <span>승인 대기</span>
-                              </span>
-                              <span className="status-badge-face hover" aria-hidden="true">
-                                <CheckCircle2 size={12} />
-                                <span>게시하기</span>
-                              </span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className={`status-badge clickable ${item.is_active ? 'active' : 'inactive'}`}
-                              onClick={() => handleToggleActive(item)}
-                              title="클릭하여 메인 앱 홈 패널 노출/숨김 변경"
-                            >
-                              {item.is_active ? <Eye size={12} /> : <EyeOff size={12} />}
-                              <span>{item.is_active ? '노출 중' : '숨김'}</span>
-                            </button>
-                          )}
-                        </td>
-                        <td className="text-center">
-                          {isSystem ? (
-                            <Button
-                              variant="secondary"
-                              size="md"
-                              leadingIcon={<Eye size={16} />}
-                              onClick={() => navigate(`/playlist/${item.id}?readonly=true`)}
-                              title="실시간 수록곡 목록 미리보기"
-                            >
-                            </Button>
-                          ) : (
-                            <div className="action-row">
-                              <Button
-                                variant="secondary"
-                                size="md"
-                                leadingIcon={<Edit size={16} />}
-                                onClick={() => navigate(`/playlist/${item.id}`)}
-                              >
-                              </Button>
-                              {isFeed ? (
-                                <Button
-                                  variant="danger"
-                                  size="md"
-                                  disabled={bulkBusy}
-                                  leadingIcon={<Trash2 size={16} />}
-                                  onClick={() => handleRemoveFeed(item)}
-                                  title="삭제"
-                                  data-key={feedCategoryKey(item)}
-                                  aria-label={`'${item.title}' 삭제`}
-                                >
-                                </Button>
-                              ) : (
-                                <Button
-                                  variant="danger"
-                                  size="md"
-                                  leadingIcon={<Trash2 size={16} />}
-                                  onClick={() => handleDelete(item.id, item.title)}
-                                >
-                                </Button>
-                              )}
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            renderCuratedTable(filteredPlaylists, false)
           )}
       <VideoRematchModal
         isOpen={isRematchOpen}

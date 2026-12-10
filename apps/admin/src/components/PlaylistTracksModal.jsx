@@ -1,5 +1,22 @@
-import { AlertCircle, Clock, Edit, Eye, EyeOff, ExternalLink, ListMusic, Music, Radio } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Clock,
+  Edit,
+  Eye,
+  EyeOff,
+  ExternalLink,
+  Info,
+  ListMusic,
+  Music,
+  Radio,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  X,
+} from 'lucide-react';
 import { PlaylistCoverImage } from '@sofar/ui';
+import { useAdmin } from '../context/AdminContext';
 import { Button, Modal } from './ui';
 import './PlaylistTracksModal.css';
 
@@ -42,7 +59,107 @@ function statusOf(p) {
 }
 
 /**
- * 플레이리스트 곡 목록 미리보기.
+ * 곡 이미지: 앨범아트가 있으면 그것을, 없으면 유튜브 썸네일을 쓴다.
+ * 유저 플레이리스트 곡(tracks 테이블)에는 앨범아트 열이 없어 유튜브 썸네일로 보인다. 둘 다 없거나 못 불러오면 음표.
+ */
+function TrackArt({ track }) {
+  const src =
+    track.artwork ||
+    track.thumbnail ||
+    (track.youtube_video_id ? `https://img.youtube.com/vi/${track.youtube_video_id}/mqdefault.jpg` : '');
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  if (!src || failed) {
+    return (
+      <span className="ptm-art">
+        <Music size={14} />
+      </span>
+    );
+  }
+  return <img src={src} alt="" className="ptm-art" loading="lazy" onError={() => setFailed(true)} />;
+}
+
+/**
+ * 미리 듣기 미니 플레이어. 유튜브 정책에 맞춰 영상 화면(16:9, 높이 200px)을 그대로 보여 준다.
+ * 곡이 끝나면 onEnded를 부른다 (임베드 플레이어가 postMessage로 보내는 상태 변화를 듣는다).
+ */
+function MiniPlayer({ track, onPrev, onNext, onClose, onEnded, onDetail }) {
+  const iframeRef = useRef(null);
+  const videoId = track.youtube_video_id;
+
+  useEffect(() => {
+    const handleMessage = (e) => {
+      if (e.source !== iframeRef.current?.contentWindow) return;
+      let data;
+      try {
+        data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+      } catch {
+        return;
+      }
+      const ended =
+        (data?.event === 'onStateChange' && data.info === 0) ||
+        (data?.event === 'infoDelivery' && data.info?.playerState === 0);
+      if (ended) onEnded();
+    };
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [onEnded]);
+
+  // 플레이어가 상태 변화를 보내도록 등록한다
+  const handleLoad = () => {
+    iframeRef.current?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 'ptm-player' }), '*');
+  };
+
+  const title = track.custom_title || track.title || '제목 없음';
+  const artist = track.custom_artist || track.artist || '';
+  const params = new URLSearchParams({
+    autoplay: '1',
+    rel: '0',
+    playsinline: '1',
+    enablejsapi: '1',
+    origin: window.location.origin,
+  });
+
+  return (
+    <div className="ptm-player" role="region" aria-label="미리 듣기">
+      <iframe
+        key={videoId}
+        ref={iframeRef}
+        className="ptm-player-video"
+        src={`https://www.youtube.com/embed/${encodeURIComponent(videoId)}?${params.toString()}`}
+        title={`${title} 미리 듣기`}
+        allow="autoplay; encrypted-media; picture-in-picture"
+        allowFullScreen
+        onLoad={handleLoad}
+      />
+      <div className="ptm-player-info">
+        <div className="ptm-player-head">
+          <div className="ptm-player-text">
+            <span className="ptm-player-label">
+              <Volume2 size={12} />
+              미리 듣기
+            </span>
+            <span className="ptm-player-title" title={title}>{title}</span>
+            {artist && <span className="ptm-player-artist">{artist}</span>}
+          </div>
+          <button type="button" className="ptm-player-close" onClick={onClose} title="미리 듣기 닫기" aria-label="미리 듣기 닫기">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="ptm-player-controls">
+          <Button variant="secondary" size="md" onClick={onPrev} disabled={!onPrev} title="이전 곡" aria-label="이전 곡" leadingIcon={<SkipBack size={16} />} />
+          <Button variant="secondary" size="md" onClick={onNext} disabled={!onNext} title="다음 곡" aria-label="다음 곡" leadingIcon={<SkipForward size={16} />} />
+          <Button variant="ghost" size="sm" className="ptm-player-detail" onClick={onDetail} leadingIcon={<Info size={14} />}>
+            곡 상세
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 플레이리스트 곡 목록 미리보기. 곡을 누르면 아래 미니 플레이어로 들어 볼 수 있다.
  * 외부 큐레이션 피드로 받은 플레이리스트는 매칭에서 빠진 곡도 함께 보여 준다.
  */
 export default function PlaylistTracksModal({ playlist, onClose, onEdit }) {
@@ -64,10 +181,35 @@ export default function PlaylistTracksModal({ playlist, onClose, onEdit }) {
   const subtitle = /^\d+곡$/.test(rawSubtitle) ? '' : rawSubtitle;
   const status = playlist ? statusOf(playlist) : null;
 
+  // 미리 듣는 곡 (tracks 안의 순번). 다른 플레이리스트를 열거나 창을 닫으면 멈춘다
+  const [playingIndex, setPlayingIndex] = useState(null);
+  useEffect(() => setPlayingIndex(null), [playlist?.id]);
+  const playable = (i) => Boolean(tracks[i]?.youtube_video_id);
+  const findPlayable = (from, step) => {
+    for (let i = from; i >= 0 && i < tracks.length; i += step) if (playable(i)) return i;
+    return null;
+  };
+  const prevIndex = playingIndex === null ? null : findPlayable(playingIndex - 1, -1);
+  const nextIndex = playingIndex === null ? null : findPlayable(playingIndex + 1, 1);
+  const playingTrack = playingIndex !== null ? tracks[playingIndex] : null;
+
+  // 곡 상세는 대시보드 불일치 리포트와 같은 공용 '노래 상세 정보' 창을 쓴다 (수동 매칭·유튜브 후보 포함)
+  const { openSongDetail, selectedDetail, setSelectedDetail } = useAdmin();
+
+  // 재생 중인 곡이 플레이어에 가려지지 않게 목록을 맞춘다
+  const listRef = useRef(null);
+  useEffect(() => {
+    if (playingIndex === null) return;
+    listRef.current
+      ?.querySelector(`[data-track-index="${playingIndex}"]`)
+      ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [playingIndex]);
+
   return (
     <Modal
       isOpen={Boolean(playlist)}
-      onClose={onClose}
+      // 곡 상세 창이 떠 있으면 Esc·닫기는 그 창만 닫는다
+      onClose={() => (selectedDetail ? setSelectedDetail(null) : onClose())}
       size="lg"
       className="ptm-modal"
       title="곡 목록"
@@ -118,7 +260,7 @@ export default function PlaylistTracksModal({ playlist, onClose, onEdit }) {
             </div>
           </header>
 
-          <div className="ptm-scroll">
+          <div className="ptm-scroll" ref={listRef}>
             {tracks.length === 0 ? (
               <p className="ptm-empty">곡이 없습니다.</p>
             ) : (
@@ -126,21 +268,48 @@ export default function PlaylistTracksModal({ playlist, onClose, onEdit }) {
                 {tracks.map((t, i) => {
                   const title = t.custom_title || t.title || '제목 없음';
                   const artist = t.custom_artist || t.artist || '';
+                  const canPlay = Boolean(t.youtube_video_id);
+                  const isPlaying = playingIndex === i;
                   return (
-                    <li key={t.id || `${i}-${title}`} className="ptm-row">
-                      <span className="ptm-index">{i + 1}</span>
-                      {t.artwork ? (
-                        <img src={t.artwork} alt="" className="ptm-art" loading="lazy" />
-                      ) : (
-                        <span className="ptm-art">
-                          <Music size={14} />
-                        </span>
-                      )}
+                    <li
+                      key={t.id || `${i}-${title}`}
+                      data-track-index={i}
+                      className={`ptm-row ${canPlay ? 'is-playable' : ''} ${isPlaying ? 'is-playing' : ''}`}
+                      {...(canPlay && {
+                        role: 'button',
+                        tabIndex: 0,
+                        title: '눌러서 미리 듣기',
+                        'aria-label': `${title} 미리 듣기`,
+                        'aria-current': isPlaying ? 'true' : undefined,
+                        onClick: () => setPlayingIndex(i),
+                        onKeyDown: (e) => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setPlayingIndex(i);
+                          }
+                        },
+                      })}
+                    >
+                      <span className="ptm-index">{isPlaying ? <Volume2 size={13} /> : i + 1}</span>
+                      <TrackArt track={t} />
                       <span className="ptm-text">
                         <span className="ptm-title">{title}</span>
                         {artist && <span className="ptm-artist">{artist}</span>}
                       </span>
                       <span className="ptm-duration">{fmtDuration(t.durationSec)}</span>
+                      <button
+                        type="button"
+                        className="ptm-link"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openSongDetail(t);
+                        }}
+                        title="곡 상세"
+                        aria-label={`${title} 곡 상세`}
+                      >
+                        <Info size={14} />
+                      </button>
                       {t.youtube_video_id ? (
                         <a
                           className="ptm-link"
@@ -148,6 +317,7 @@ export default function PlaylistTracksModal({ playlist, onClose, onEdit }) {
                           target="_blank"
                           rel="noreferrer"
                           title="매칭된 영상 열기"
+                          onClick={(e) => e.stopPropagation()}
                           aria-label={`${title} 매칭된 영상 열기`}
                         >
                           <ExternalLink size={14} />
@@ -183,6 +353,17 @@ export default function PlaylistTracksModal({ playlist, onClose, onEdit }) {
               </section>
             )}
           </div>
+
+          {playingTrack && (
+            <MiniPlayer
+              track={playingTrack}
+              onPrev={prevIndex !== null ? () => setPlayingIndex(prevIndex) : null}
+              onNext={nextIndex !== null ? () => setPlayingIndex(nextIndex) : null}
+              onClose={() => setPlayingIndex(null)}
+              onEnded={() => setPlayingIndex(nextIndex)}
+              onDetail={() => openSongDetail(playingTrack)}
+            />
+          )}
         </>
       )}
     </Modal>

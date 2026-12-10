@@ -114,10 +114,10 @@ export default function AdminSidebar({
       count: displayCounts.recommend,
     },
     {
-      id: 'feed',
-      label: '외부 피드 큐레이션',
-      count: displayCounts.feed,
-      pending: displayCounts.feed_pending,
+      id: 'review',
+      label: '검토 대기',
+      count: displayCounts.review,
+      pending: displayCounts.review,
     },
     {
       id: 'user_shared',
@@ -227,8 +227,8 @@ export default function AdminSidebar({
                         <span
                           className="admin-snb-pending-dot"
                           role="img"
-                          aria-label={`승인 대기 ${sub.pending}개`}
-                          title={`승인 대기 ${sub.pending}개`}
+                          aria-label={`검토 대기 ${sub.pending}개`}
+                          title={`검토 대기 ${sub.pending}개`}
                         />
                       )}
                     </span>

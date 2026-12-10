@@ -813,8 +813,8 @@ export default function AutomationPage() {
                               </td>
                               <td>
                                 {r.status === 'done' ? (
-                                  <button type="button" className="auto-link" onClick={() => navigate('/curations?category=feed')}>
-                                    외부 피드에서 보기
+                                  <button type="button" className="auto-link" onClick={() => navigate('/curations?category=review')}>
+                                    검토 대기에서 보기
                                   </button>
                                 ) : r.status === 'failed' ? (
                                   <span className="auto-ellipsis auto-cell-error" title={r.reason || undefined}>
