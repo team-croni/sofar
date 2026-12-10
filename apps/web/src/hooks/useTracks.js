@@ -7,6 +7,11 @@ import { useAudio } from '../contexts/AudioContext';
 import { searchYoutube } from '../utils/youtube';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const YOUTUBE_ID_REGEX = /^[a-zA-Z0-9_-]{11}$/;
+
+/** 유튜브 영상 ID(11자)만 저장한다. iTunes 검색 결과 ID(itunes-…) 같은 값은 빈 값으로 저장해 재생할 때 다시 매칭되게 한다. */
+const toYoutubeId = (...candidates) =>
+  candidates.find((v) => typeof v === 'string' && YOUTUBE_ID_REGEX.test(v)) || '';
 
 export function usePlaylistTracksQuery(playlistId) {
   const { user } = useAuth();
@@ -64,6 +69,7 @@ export function useAddTrackMutation() {
   return useMutation({
     mutationFn: async (trackData) => {
       let { playlistId, videoId, title, artist, sequence, durationSec, duration } = trackData;
+      videoId = toYoutubeId(videoId);
       const validDuration = typeof durationSec === 'number' && durationSec > 0 
         ? durationSec 
         : (typeof duration === 'number' && duration > 0 ? duration : 0);
@@ -275,7 +281,7 @@ export function useAddTracksMutation() {
 
         const insertPayloads = nonDuplicates.map((t, idx) => ({
           playlist_id: playlistId,
-          youtube_video_id: t.youtube_video_id || t.videoId || '',
+          youtube_video_id: toYoutubeId(t.youtube_video_id, t.videoId),
           custom_title: t.custom_title || t.title || '알 수 없는 곡',
           custom_artist: t.custom_artist || t.artist || '알 수 없는 아티스트',
           sequence: baseSeq + idx,
@@ -377,7 +383,7 @@ export function useAddTracksMutation() {
         const newInserted = nonDuplicates.map((t, idx) => ({
           id: `tr-${Date.now()}-${idx}-${Math.random()}`,
           playlist_id: playlistId,
-          youtube_video_id: t.youtube_video_id || t.videoId || '',
+          youtube_video_id: toYoutubeId(t.youtube_video_id, t.videoId),
           custom_title: t.custom_title || t.title || '알 수 없는 곡',
           custom_artist: t.custom_artist || t.artist || '알 수 없는 아티스트',
           durationSec: t.durationSec || t.duration || 0,
