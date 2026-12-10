@@ -87,23 +87,16 @@
   --cover-border: rgba(255, 255, 255, 0.35);
 }
 
+/* 곡 수: 만든 사람 뒤에 '· N곡'. 이름이 길면 이름이 줄고 곡 수는 그대로 보인다 */
 .playlist-card__count {
-  position: absolute;
-  left: 10px;
-  bottom: 10px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 0.7rem;
-  line-height: 1.5;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  pointer-events: none;
-  z-index: 2;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.playlist-card__sub-main + .playlist-card__count::before {
+  content: '·';
+  margin-right: 6px;
+  opacity: 0.6;
 }
 
 .playlist-card__sub {

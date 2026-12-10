@@ -84,7 +84,12 @@ function displayNameOf(
 interface UserIdentity {
   nickname: string;
   handle: string | null;
+  /** 운영 계정: 관리자가 운영하는 계정 (auth app_metadata.managed). 비공개 플레이리스트도 검토 대기로 보인다 */
+  managed: boolean;
 }
+
+/** auth 사용자(app_metadata는 본인이 바꿀 수 없다)가 운영 계정인지 */
+const isManagedAccount = (u: any): boolean => u?.app_metadata?.managed === true;
 
 @Injectable()
 export class AdminService {
@@ -465,6 +470,7 @@ export class AdminService {
             userMap.set(u.id, {
               nickname: displayNameOf(undefined, u),
               handle: null,
+              managed: isManagedAccount(u),
             });
           });
         }
@@ -489,6 +495,7 @@ export class AdminService {
             userMap.set(p.id, {
               nickname: displayNameOf(p, authById.get(p.id)),
               handle: p.handle || null,
+              managed: isManagedAccount(authById.get(p.id)),
             });
           });
         }
@@ -500,7 +507,10 @@ export class AdminService {
     return userMap;
   }
 
-  /** 전체 공유 플레이리스트 목록 조회 */
+  /**
+   * 공유 플레이리스트 목록 조회: 공개된 유저 플레이리스트 + 운영 계정의 비공개 플레이리스트(검토 대기).
+   * 일반 유저의 비공개 플레이리스트는 내려 주지 않는다.
+   */
   async listUserPlaylists(): Promise<any[]> {
     const { url } = this.getSupabaseConfig();
     const headers = this.getHeaders();
@@ -508,8 +518,16 @@ export class AdminService {
 
     try {
       let rawPlaylists: any[] = [];
+      const select =
+        'id,user_id,title,cover_url,is_public,created_at,author,tracks(id,custom_title,custom_artist,youtube_video_id,sequence)';
+      const managedIds = [...usersMap.entries()]
+        .filter(([, u]) => u.managed)
+        .map(([id]) => id);
+      const filter = managedIds.length
+        ? `or=(is_public.eq.true,and(is_public.eq.false,user_id.in.(${managedIds.join(',')})))`
+        : 'is_public=eq.true';
       const response = await fetch(
-        `${url}/rest/v1/playlists?is_public=eq.true&order=created_at.desc&select=id,user_id,title,cover_url,is_public,created_at,author,tracks(id,custom_title,custom_artist,youtube_video_id,sequence)`,
+        `${url}/rest/v1/playlists?${filter}&order=created_at.desc&select=${select}`,
         { headers },
       );
 
@@ -530,12 +548,13 @@ export class AdminService {
           cover,
           cover_url: cover,
           is_public: pl.is_public !== false,
-          is_active:
-            pl.is_active !== undefined ? pl.is_active : pl.is_public !== false,
+          // 유저 플레이리스트의 노출은 is_public이 정한다 (is_active 열은 기본값 true라 비공개여도 true일 수 있다)
+          is_active: pl.is_public !== false && pl.is_active !== false,
           author,
           user_nickname: userNickname || author,
           owner_nickname: userNickname || author,
           owner_handle: owner?.handle || null,
+          owner_managed: owner?.managed === true,
         };
       });
     } catch (error: any) {
@@ -583,12 +602,13 @@ export class AdminService {
         cover,
         cover_url: cover,
         is_public: pl.is_public !== false,
-        is_active:
-          pl.is_active !== undefined ? pl.is_active : pl.is_public !== false,
+        // 유저 플레이리스트의 노출은 is_public이 정한다 (is_active 열은 기본값 true라 비공개여도 true일 수 있다)
+        is_active: pl.is_public !== false && pl.is_active !== false,
         author,
         user_nickname: userNickname || author,
         owner_nickname: userNickname || author,
         owner_handle: owner?.handle || null,
+        owner_managed: owner?.managed === true,
       };
     } catch (error: any) {
       this.logger.error(

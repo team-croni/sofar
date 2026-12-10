@@ -1,5 +1,5 @@
 import React from 'react';
-import { Music, ListMusic, Heart } from 'lucide-react';
+import { Music, Heart } from 'lucide-react';
 import TrackThumbnail from './TrackThumbnail';
 import { PlaylistCoverImage } from '@sofar/ui';
 import Dropdown from '../ui/Dropdown';
@@ -46,7 +46,8 @@ export function PlaylistMosaicCover({ playlist }) {
  * - 뒤에 카드가 겹친 모양으로 노래 카드와 구분
  * - 카드 어디를 눌러도 onOpen (사이드바에 그 플레이리스트를 연다). 재생은 더보기 메뉴의 '전체 재생'으로
  * - 공용 뼈대(.media-card*)는 ui/MediaCard.css, 플레이리스트에만 있는 모양은 PlaylistCard.css
- * - 커버 왼쪽 아래 곡 수, 아래에 만든 사람(아바타 + 이름)과 추천 이유
+ * - 아래 줄에 만든 사람(아바타 + 이름) · 곡 수, 그 아래 추천 이유
+ *   (곡 수는 커버 위에 얹지 않는다: 작은 커버의 이미지를 가리지 않게)
  * - 겹친 카드 모양으로 이미 플레이리스트임이 드러나므로 "플레이리스트" 같은 종류 표시는 넣지 않는다
  * - showAuthor={false}면 만든 사람 줄을 숨긴다 (예: 모두 sofar가 만든 'sofar 플레이리스트' 섹션)
  * - likeCount가 1 이상이면 같은 줄 끝에 '♥ N'을 붙인다 (0이면 표시하지 않음)
@@ -91,10 +92,6 @@ export default function PlaylistCard({
           onKeyDown={handleCoverKeyDown}
         >
           {cover ?? <PlaylistMosaicCover playlist={playlist} />}
-          <span className="playlist-card__count">
-            <ListMusic size={12} strokeWidth={2} />
-            {trackCount}곡
-          </span>
           {coverOverlay}
         </div>
       </div>
@@ -107,21 +104,22 @@ export default function PlaylistCard({
             </MediaCardActions>
           )}
         </div>
-        {(subText || showAuthor || likeCount > 0) && (
-          <span className="playlist-card__sub">
+        <span className="playlist-card__sub">
             {(subText || showAuthor) && (
               <span className="playlist-card__sub-main">
                 {subText ?? <PlaylistAuthor playlist={playlist} official={official} />}
               </span>
             )}
+            <span className="playlist-card__count" aria-label={`${trackCount}곡`}>
+              {trackCount}곡
+            </span>
             {likeCount > 0 && (
               <span className="playlist-card__likes" title={`좋아요 ${likeCount}개`}>
                 <Heart size={11} strokeWidth={2} fill="currentColor" />
                 {likeCount >= 1000 ? `${(likeCount / 1000).toFixed(likeCount >= 10000 ? 0 : 1)}천` : likeCount}
               </span>
             )}
-          </span>
-        )}
+        </span>
         {reason && <span className="media-card__reason">{reason}</span>}
       </div>
     </article>
