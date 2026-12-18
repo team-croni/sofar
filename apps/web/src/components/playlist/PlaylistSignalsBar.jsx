@@ -5,6 +5,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useAudio } from '../../contexts/AudioContext';
 import {
   fetchPlaylistSignals,
+  isListenerPlaylistId,
   recordPlaylistView,
   setPlaylistLike,
 } from '../../utils/playlistSignals';
@@ -14,8 +15,8 @@ import './PlaylistSignalsBar.css';
 const formatCount = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}천` : String(n || 0));
 
 /**
- * 다른 사람이 공유한 플레이리스트의 좋아요 버튼 (사이드바 상세 머리글)
- * 열릴 때 조회도 한 번 기록한다 (서버가 사람당 하루 1회로 거름).
+ * 다른 사람이 공유한 플레이리스트 · sofar 플레이리스트의 좋아요 버튼 (사이드바 상세 머리글)
+ * 리스너 플레이리스트는 열릴 때 조회도 한 번 기록한다 (서버가 사람당 하루 1회로 거름).
  */
 export default function PlaylistSignalsBar({ playlist }) {
   const { user } = useAuth() || {};
@@ -34,6 +35,7 @@ export default function PlaylistSignalsBar({ playlist }) {
 
   // 열 때마다(같은 날 같은 사람은 서버에서 한 번만) 조회 기록
   useEffect(() => {
+    if (!isListenerPlaylistId(playlist.id)) return;
     recordPlaylistView(playlist.id, playlist.openSource || 'unknown');
   }, [playlist.id, playlist._openedAt, playlist.openSource]);
 

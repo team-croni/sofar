@@ -6,10 +6,28 @@ import { authHeaders, getClientId } from './listeningTelemetry';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+/** sofar 플레이리스트(curated_playlists) id: 'feed-…', 'sofar-theme-…' (서버 CURATED_ID_RE와 같다) */
+const CURATED_ID_RE = /^[a-z0-9][a-z0-9_-]{0,99}$/i;
 
-/** 서버에 저장된 공개 플레이리스트만 반응을 받을 수 있다 (sofar 플레이리스트·차트 목록 제외) */
+/** 리스너 플레이리스트(서버 playlists 표의 UUID)인지. 조회·공유 기록은 이쪽만 받는다 */
+export function isListenerPlaylistId(id) {
+  return UUID_RE.test(String(id || ''));
+}
+
+/** sofar 플레이리스트인지 (장르·테마 탭에서 열었거나, 추천 탭의 sofar 플레이리스트) */
+function isSofarPlaylist(playlist) {
+  return playlist.playlistSource === 'category' || playlist.recommendKind === 'curated' || playlist.kind === 'curated';
+}
+
+/**
+ * 좋아요를 받을 수 있는 플레이리스트: 서버에 저장된 공개 리스너 플레이리스트와 sofar 플레이리스트.
+ * 차트 목록은 빠진다. sofar 플레이리스트 좋아요는 서버가 curated_playlist_likes에 따로 저장한다.
+ */
 export function supportsPlaylistSignals(playlist) {
-  return Boolean(playlist && !playlist.isChartContext && UUID_RE.test(String(playlist.id || '')));
+  if (!playlist || playlist.isChartContext) return false;
+  const id = String(playlist.id || '');
+  if (UUID_RE.test(id)) return true;
+  return isSofarPlaylist(playlist) && CURATED_ID_RE.test(id);
 }
 
 async function request(path, { method = 'GET', body, keepalive = false } = {}) {
@@ -36,9 +54,9 @@ async function request(path, { method = 'GET', body, keepalive = false } = {}) {
   return json;
 }
 
-/** 여러 공개 플레이리스트의 좋아요 수 { [id]: count } (카드 표시용) */
+/** 여러 공개 플레이리스트(리스너 · sofar)의 좋아요 수 { [id]: count } (카드 표시용) */
 export async function fetchPlaylistLikeCounts(ids) {
-  const valid = Array.from(new Set((ids || []).filter((id) => UUID_RE.test(String(id)))));
+  const valid = Array.from(new Set((ids || []).map(String).filter((id) => UUID_RE.test(id) || CURATED_ID_RE.test(id))));
   if (valid.length === 0) return {};
   const json = await request(`playlists/likes?ids=${valid.join(',')}`);
   return json?.counts || {};
