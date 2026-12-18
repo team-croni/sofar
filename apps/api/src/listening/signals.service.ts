@@ -34,6 +34,8 @@ function ensureSaved(res: RestResult<unknown>) {
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+/** sofar 플레이리스트(curated_playlists) id: 'feed-…' 같은 글자·숫자·하이픈 */
+const CURATED_ID_RE = /^[a-z0-9][a-z0-9_-]{0,99}$/i;
 const VIEW_SOURCES = new Set([
   'home',
   'recommend',
@@ -95,31 +97,63 @@ export class SignalsService {
     return pl;
   }
 
+  /** 게시 중인 sofar 플레이리스트만 좋아요를 받는다 */
+  private async loadActiveCurated(playlistId: string) {
+    if (!CURATED_ID_RE.test(playlistId))
+      throw new NotFoundException('플레이리스트를 찾을 수 없습니다.');
+    const res = await supabaseRest<Array<{ id: string }>>(
+      `curated_playlists?id=eq.${encodeURIComponent(playlistId)}&is_active=eq.true&select=id&limit=1`,
+    );
+    if (!res.data?.[0])
+      throw new NotFoundException('플레이리스트를 찾을 수 없습니다.');
+  }
+
+  private async curatedLikeCounts(ids: string[]) {
+    const counts: Record<string, number> = {};
+    if (ids.length === 0) return counts;
+    const res = await supabaseRest<
+      Array<{ playlist_id: string; likes: number }>
+    >('rpc/get_curated_playlist_like_counts', {
+      method: 'POST',
+      body: JSON.stringify({ playlist_ids: ids }),
+    });
+    for (const row of res.data || []) counts[row.playlist_id] = row.likes ?? 0;
+    return counts;
+  }
+
   // ── 조회 ──────────────────────────────────────────────
 
-  /** 여러 공개 플레이리스트의 좋아요 수 (카드 표시용). 비공개·없는 ID는 빠진다. */
+  /**
+   * 여러 플레이리스트의 좋아요 수 (카드 표시용). 비공개·없는 ID는 빠진다.
+   * UUID는 리스너 플레이리스트, 그 밖의 id는 sofar 플레이리스트로 센다.
+   */
   async getLikeCounts(idsParam: string | undefined) {
-    const ids = Array.from(
+    const all = Array.from(
       new Set(
         String(idsParam || '')
           .split(',')
           .map((id) => id.trim())
-          .filter((id) => UUID_RE.test(id)),
+          .filter((id) => UUID_RE.test(id) || CURATED_ID_RE.test(id)),
       ),
     ).slice(0, 100);
-    if (ids.length === 0) return {};
+    const ids = all.filter((id) => UUID_RE.test(id));
+    const curatedIds = all.filter((id) => !UUID_RE.test(id));
+    const counts: Record<string, number> =
+      await this.curatedLikeCounts(curatedIds);
+    if (ids.length === 0) return counts;
     const res = await supabaseRest<
       Array<{ playlist_id: string; likes: number }>
     >('rpc/get_playlist_signal_stats', {
       method: 'POST',
       body: JSON.stringify({ playlist_ids: ids }),
     });
-    const counts: Record<string, number> = {};
     for (const row of res.data || []) counts[row.playlist_id] = row.likes ?? 0;
     return counts;
   }
 
   async getSignals(playlistId: string, user: VerifiedUser | null) {
+    if (!UUID_RE.test(playlistId))
+      return this.getCuratedSignals(playlistId, user);
     const pl = await this.loadPublicPlaylist(playlistId);
     const [stats, liked] = await Promise.all([
       supabaseRest<Array<{ likes: number; viewers_30d: number }>>(
@@ -144,6 +178,28 @@ export class SignalsService {
     };
   }
 
+  /** sofar 플레이리스트: 만든 사람이 없어 본인 판정이 없고, 조회 수는 세지 않는다 */
+  private async getCuratedSignals(
+    playlistId: string,
+    user: VerifiedUser | null,
+  ) {
+    await this.loadActiveCurated(playlistId);
+    const [counts, liked] = await Promise.all([
+      this.curatedLikeCounts([playlistId]),
+      user
+        ? supabaseRest<unknown[]>(
+            `curated_playlist_likes?user_id=eq.${user.id}&playlist_id=eq.${encodeURIComponent(playlistId)}&select=playlist_id`,
+          )
+        : Promise.resolve(null),
+    ]);
+    return {
+      likeCount: counts[playlistId] ?? 0,
+      viewerCount: 0,
+      liked: Boolean(liked?.data?.length),
+      isOwner: false,
+    };
+  }
+
   // ── 좋아요 ────────────────────────────────────────────
 
   async setLike(
@@ -152,6 +208,8 @@ export class SignalsService {
     liked: boolean,
   ) {
     const user = this.requireUser(userIn);
+    if (!UUID_RE.test(playlistId))
+      return this.setCuratedLike(playlistId, user, liked);
     const pl = await this.loadPublicPlaylist(playlistId);
     if (pl.user_id === user.id)
       throw new ForbiddenException(
@@ -178,6 +236,29 @@ export class SignalsService {
       ensureSaved(removed);
     }
     return this.getSignals(playlistId, user);
+  }
+
+  private async setCuratedLike(
+    playlistId: string,
+    user: VerifiedUser,
+    liked: boolean,
+  ) {
+    await this.loadActiveCurated(playlistId);
+    const res = liked
+      ? await supabaseRest(
+          'curated_playlist_likes?on_conflict=user_id,playlist_id',
+          {
+            method: 'POST',
+            headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+            body: JSON.stringify({ user_id: user.id, playlist_id: playlistId }),
+          },
+        )
+      : await supabaseRest(
+          `curated_playlist_likes?user_id=eq.${user.id}&playlist_id=eq.${encodeURIComponent(playlistId)}`,
+          { method: 'DELETE', headers: { Prefer: 'return=minimal' } },
+        );
+    ensureSaved(res);
+    return this.getCuratedSignals(playlistId, user);
   }
 
   // ── 조회 기록 ──────────────────────────────────────────
