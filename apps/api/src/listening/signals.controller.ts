@@ -35,6 +35,21 @@ export class SignalsController {
     return { success: true, counts: await this.signals.getLikeCounts(ids) };
   }
 
+  /** 내가 좋아요한 플레이리스트 (보관함). 로그인 필요 */
+  @Get('me/liked-playlists')
+  async likedPlaylists(
+    @Ip() ip: string,
+    @Headers('x-forwarded-for') forwarded?: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    this.signals.guardRate(clientIp(forwarded, ip), null);
+    const user = await this.listening.resolveUser(authorization);
+    return {
+      success: true,
+      playlists: await this.signals.getLikedPlaylists(user),
+    };
+  }
+
   @Get('playlists/:id/signals')
   async getSignals(
     @Param('id') id: string,

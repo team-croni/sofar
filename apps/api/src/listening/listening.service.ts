@@ -978,7 +978,7 @@ export class ListeningService {
    * profiles.avatar_url에는 Google 프로필 사진이 들어 있을 수 있는데, 앱은 직접 올린 이미지만
    * 보여 주므로 Supabase avatars 버킷 주소만 사용한다.
    */
-  private async loadAuthorProfiles(
+  async loadAuthorProfiles(
     userIds: string[],
   ): Promise<Map<string, { avatar: string | null; handle: string | null }>> {
     const ids = Array.from(new Set(userIds)).slice(0, 200);
@@ -1005,7 +1005,7 @@ export class ListeningService {
     return map;
   }
 
-  private async loadCuratedPlaylists(): Promise<CandidatePlaylist[]> {
+  async loadCuratedPlaylists(): Promise<CandidatePlaylist[]> {
     const [categories, themes] = await Promise.all([
       this.chartService.getCuratedCategoryPlaylists().catch(() => []),
       this.chartService.getCuratedYoutubePlaylists().catch(() => []),

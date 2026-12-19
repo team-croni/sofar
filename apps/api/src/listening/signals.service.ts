@@ -9,7 +9,9 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { randomBytes } from 'crypto';
+import { avatarColorIndex } from '../account/avatar-color';
 import { ListeningService, VerifiedUser } from './listening.service';
+import type { CandidatePlaylist } from './recommend.engine';
 import { RateLimiter, RestResult, supabaseRest } from './supabase-rest';
 
 /** 저장 실패를 성공처럼 보이지 않게 한다 */
@@ -44,6 +46,9 @@ const VIEW_SOURCES = new Set([
   'my_info',
   'unknown',
 ]);
+/** 보관함에 보여 줄 좋아요한 플레이리스트 수 (최근에 누른 것부터) */
+const LIKED_LIMIT = 200;
+const ANONYMOUS_AUTHOR = '익명의 리스너';
 const FEEDBACK_ITEM_TYPES = new Set(['track', 'curated', 'shared']);
 
 const clean = (v: unknown, max = 200): string | null => {
@@ -259,6 +264,139 @@ export class SignalsService {
         );
     ensureSaved(res);
     return this.getCuratedSignals(playlistId, user);
+  }
+
+  // ── 좋아요한 플레이리스트 (보관함) ─────────────────────
+
+  /**
+   * 내가 좋아요한 플레이리스트 (최근에 누른 것부터). 홈 추천의 플레이리스트 항목과 같은 모양으로 곡까지 준다.
+   * - 리스너 플레이리스트(kind 'shared'): 지금도 공개 중이고 곡이 있는 것만. 익명 공유면 작성자 프로필·채널은 뺀다
+   * - sofar 플레이리스트(kind 'curated'): 지금 게시 중인 것만 (내려갔거나 노출 기간 밖이면 빠진다)
+   * likedAt은 좋아요를 누른 시각, likeCount는 다른 화면과 같은 집계 함수의 수다.
+   */
+  async getLikedPlaylists(userIn: VerifiedUser | null) {
+    const user = this.requireUser(userIn);
+    const [sharedLikes, curatedLikes] = await Promise.all([
+      supabaseRest<Array<{ playlist_id: string; created_at: string }>>(
+        `playlist_likes?user_id=eq.${user.id}&select=playlist_id,created_at&order=created_at.desc&limit=${LIKED_LIMIT}`,
+      ),
+      supabaseRest<Array<{ playlist_id: string; created_at: string }>>(
+        `curated_playlist_likes?user_id=eq.${user.id}&select=playlist_id,created_at&order=created_at.desc&limit=${LIKED_LIMIT}`,
+      ),
+    ]);
+    // 둘 다 읽지 못했으면 빈 목록 대신 오류를 내서 앱이 이전 목록을 지우지 않게 한다
+    if (!sharedLikes.ok && !curatedLikes.ok) {
+      throw new ServiceUnavailableException(
+        '좋아요한 플레이리스트를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.',
+      );
+    }
+    const likedAt = new Map<string, string>();
+    for (const row of [
+      ...(sharedLikes.data || []),
+      ...(curatedLikes.data || []),
+    ])
+      likedAt.set(String(row.playlist_id), row.created_at);
+
+    const [shared, curated] = await Promise.all([
+      this.loadLikedShared((sharedLikes.data || []).map((r) => r.playlist_id)),
+      this.loadLikedCurated(
+        (curatedLikes.data || []).map((r) => String(r.playlist_id)),
+      ),
+    ]);
+    const playlists = [...shared, ...curated]
+      .map((pl) => ({ ...pl, likedAt: likedAt.get(pl.id) ?? null }))
+      .sort((a, b) => (b.likedAt || '').localeCompare(a.likedAt || ''))
+      .slice(0, LIKED_LIMIT);
+
+    const counts: Record<string, number> = await this.getLikeCounts(
+      playlists.map((pl) => pl.id).join(','),
+    ).catch(() => ({}));
+    // 관리자 영상 매칭을 홈 추천과 똑같이 반영한다
+    const mapped = await this.listening.withMappedVideos({
+      items: playlists.map((pl) => ({ playlist: pl })),
+    });
+    return mapped.items.map((it) => ({
+      ...it.playlist,
+      likeCount: counts[it.playlist.id] ?? 0,
+    }));
+  }
+
+  private async loadLikedShared(ids: string[]) {
+    const valid = ids.filter((id) => UUID_RE.test(id));
+    if (valid.length === 0) return [];
+    type Row = {
+      id: string;
+      title?: string;
+      author?: string;
+      cover_url?: string;
+      user_id?: string;
+      created_at?: string;
+      tracks?: Array<{
+        id: string;
+        youtube_video_id?: string;
+        custom_title?: string;
+        custom_artist?: string;
+        sequence?: number;
+      }>;
+    };
+    const res = await supabaseRest<Row[]>(
+      `playlists?id=in.(${valid.join(',')})&is_public=eq.true` +
+        `&select=id,title,author,cover_url,user_id,created_at,tracks(id,youtube_video_id,custom_title,custom_artist,sequence)`,
+    );
+    const rows = res.data || [];
+    const authors = await this.listening.loadAuthorProfiles(
+      rows.map((pl) => pl.user_id).filter((id): id is string => !!id),
+    );
+    return rows
+      .map((pl) => {
+        const anonymous = pl.author === ANONYMOUS_AUTHOR;
+        const tracks = (pl.tracks || [])
+          .slice()
+          .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
+          .map((t) => ({
+            id: t.id,
+            youtube_video_id: t.youtube_video_id,
+            custom_title: t.custom_title,
+            custom_artist: t.custom_artist,
+            searchQuery:
+              `${t.custom_title || ''} ${t.custom_artist || ''}`.trim(),
+          }));
+        return {
+          id: String(pl.id),
+          kind: 'shared' as const,
+          title: pl.title || '공유 플레이리스트',
+          author: pl.author || '공유 리스너',
+          authorAvatar: anonymous
+            ? null
+            : authors.get(pl.user_id || '')?.avatar || null,
+          authorHandle: anonymous
+            ? null
+            : authors.get(pl.user_id || '')?.handle || null,
+          authorColor: anonymous ? null : avatarColorIndex(pl.user_id),
+          cover: pl.cover_url || null,
+          createdAt: pl.created_at || null,
+          trackCount: tracks.length,
+          tracks,
+        };
+      })
+      .filter((pl) => pl.tracks.length > 0);
+  }
+
+  private async loadLikedCurated(ids: string[]) {
+    if (ids.length === 0) return [];
+    const wanted = new Set(ids);
+    const all: CandidatePlaylist[] = await this.listening
+      .loadCuratedPlaylists()
+      .catch(() => []);
+    return all
+      .filter((pl) => wanted.has(pl.id))
+      .map(
+        ({ ownerId: _owner, recommendTab: _tab, season: _season, ...pl }) => ({
+          ...pl,
+          kind: 'curated' as const,
+          trackCount: pl.tracks.length,
+        }),
+      );
   }
 
   // ── 조회 기록 ──────────────────────────────────────────
