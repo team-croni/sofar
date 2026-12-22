@@ -40,6 +40,7 @@ export {
   COVER_LABEL_TONES,
   parseCoverUrl,
   buildCoverUrl,
+  cleanCoverText,
   coverImageSrc,
 } from './playlist-theme/coverLabel.js';
 export { PARTICLES_SUSPENDED_CLASS } from './playlist-theme/particleSurfaces.js';
