@@ -1,16 +1,22 @@
 /**
- * 플레이리스트 커버 위에 얹는 "PLAYLIST" 문구.
+ * 플레이리스트 커버 위에 얹는 "playlist" 문구. 사진이 주인공이라 글자는 가늘고 작게, 사진 한쪽에 조용히 둔다.
  *
  * DB 컬럼을 새로 만들지 않고 cover_url 끝의 해시(#sofar-label=스타일.색)에 담는다.
  * 해시는 이미지를 불러올 때 서버로 가지 않으므로, 이 값을 모르는 곳(관리자, 공유 링크 미리보기 등)에서는
  * 그냥 문구 없는 커버 이미지로 보인다.
+ * 모양을 더하거나 바꾸면 모바일 앱의 CoverLabel에도 똑같이 넣는다 (모르는 모양은 문구 없이 그려진다).
  */
 
+/** parts: 화면에 놓이는 글자 덩어리 (양끝 모양만 둘로 나뉜다) */
 export const COVER_LABEL_STYLES = [
-  { value: 'serif', label: '세리프', text: 'Playlist' },
-  { value: 'spaced', label: '자간', text: 'PLAYLIST' },
-  { value: 'script', label: '필기체', text: 'playlist' },
-  { value: 'stack', label: '굵게', text: 'PLAY\nLIST' },
+  { value: 'serif', label: '세리프', parts: ['playlist'] },
+  { value: 'spaced', label: '자간', parts: ['PLAYLIST'] },
+  { value: 'script', label: '필기체', parts: ['playlist'] },
+  { value: 'stack', label: '두 줄', parts: ['play\nlist'] },
+  { value: 'hand', label: '손글씨', parts: ['playlist'] },
+  { value: 'type', label: '타자기', parts: ['playlist.'] },
+  { value: 'split', label: '양끝', parts: ['play', 'list'] },
+  { value: 'line', label: '선', parts: ['playlist'] },
 ];
 
 export const COVER_LABEL_TONES = [

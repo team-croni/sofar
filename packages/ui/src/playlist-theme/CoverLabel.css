@@ -1,4 +1,6 @@
-/* 커버 이미지 + "PLAYLIST" 문구. 글자 크기는 커버 너비(cqw)에 맞춘다 */
+/* 커버 이미지 + "playlist" 문구. 글자 크기는 커버 너비(cqw)에 맞춘다.
+   커버가 가로로 길면 높이가 낮아지므로 --playlist-cover-label-scale(없으면 1)로 글자와 여백을 함께 줄인다.
+   사진이 주인공이다: 가는 굵기, 작은 크기, 옅은 그림자만 쓴다. 테두리·빛 번짐·그라디언트 글씨는 쓰지 않는다 */
 .cover-label-host {
   position: relative;
   width: 100%;
@@ -7,12 +9,13 @@
 }
 
 .cover-label {
+  --u: calc(1cqw * var(--playlist-cover-label-scale, 1));
   position: absolute;
   inset: 0;
   display: flex;
   pointer-events: none;
   user-select: none;
-  padding: 8cqw;
+  overflow: hidden;
 }
 
 .cover-label__text {
@@ -21,64 +24,129 @@
 }
 
 /* 색: 밝게는 흰 글씨에 옅은 그림자, 어둡게는 먹색 글씨 */
-.cover-label--light { color: rgba(255, 255, 255, 0.94); }
-.cover-label--light .cover-label__text { text-shadow: 0 0.4cqw 3cqw rgba(0, 0, 0, 0.35); }
-.cover-label--dark { color: rgba(20, 18, 16, 0.88); }
-.cover-label--dark .cover-label__text { text-shadow: 0 0.3cqw 2.5cqw rgba(255, 255, 255, 0.25); }
+.cover-label--light { color: rgba(255, 255, 255, 0.92); }
+.cover-label--light .cover-label__text { text-shadow: 0 calc(0.3 * var(--u)) calc(3.5 * var(--u)) rgba(0, 0, 0, 0.28); }
+.cover-label--dark { color: rgba(24, 21, 18, 0.82); }
+.cover-label--dark .cover-label__text { text-shadow: 0 calc(0.2 * var(--u)) calc(2.5 * var(--u)) rgba(255, 255, 255, 0.22); }
 
-/* 세리프: 왼쪽 아래, 기울인 세리프 */
+/* 세리프: 왼쪽 아래, 가는 기울임 세리프 */
 .cover-label--serif {
   align-items: flex-end;
   justify-content: flex-start;
+  padding: calc(7 * var(--u));
+  padding-bottom: calc(4.5 * var(--u));
 }
 .cover-label--serif .cover-label__text {
   font-family: 'Cormorant Garamond', 'Times New Roman', serif;
   font-style: italic;
-  font-weight: 400;
-  font-size: 21cqw;
-  letter-spacing: -0.01em;
+  font-weight: 300;
+  font-size: calc(20 * var(--u));
+  line-height: 1.2;
+  letter-spacing: -0.02em;
 }
 
-/* 자간: 위쪽 가운데, 가늘고 넓게 */
+/* 자간: 한가운데, 작고 가는 대문자를 넓게 */
 .cover-label--spaced {
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  padding-top: 22cqw;
 }
 .cover-label--spaced .cover-label__text {
   font-family: 'Outfit', var(--font-sans, sans-serif);
-  font-weight: 400;
-  font-size: 10cqw;
-  letter-spacing: 0.5em;
+  font-weight: 300;
+  font-size: calc(6 * var(--u));
+  letter-spacing: 0.62em;
   /* 마지막 글자 뒤 자간만큼 밀려 보이지 않게 */
-  margin-right: -0.55em;
+  margin-right: -0.62em;
 }
 
-/* 필기체: 가운데, 살짝 기울여서 */
+/* 필기체: 가운데, 펜으로 흘려 쓴 글씨 */
 .cover-label--script {
   align-items: center;
   justify-content: center;
 }
 .cover-label--script .cover-label__text {
-  font-family: 'Pinyon Script', 'Snell Roundhand', cursive;
+  font-family: 'Allison', 'Snell Roundhand', cursive;
   font-weight: 400;
-  font-size: 28cqw;
-  transform: rotate(-7deg);
+  font-size: calc(31 * var(--u));
   line-height: 1.3;
+  transform: rotate(-4deg);
 }
 
-/* 굵게: 왼쪽 위, 두 줄로 꽉 차게 */
+/* 두 줄: 왼쪽 위, 소문자 두 줄을 바짝 붙여 */
 .cover-label--stack {
   align-items: flex-start;
   justify-content: flex-start;
-  padding: 7cqw;
+  padding: calc(7 * var(--u));
 }
 .cover-label--stack .cover-label__text {
   font-family: 'Outfit', var(--font-sans, sans-serif);
-  font-weight: 700;
-  font-size: 23cqw;
-  letter-spacing: -0.04em;
-  line-height: 0.86;
+  font-weight: 500;
+  font-size: calc(17 * var(--u));
+  letter-spacing: -0.045em;
+  line-height: 0.88;
+}
+
+/* 손글씨: 오른쪽 아래, 볼펜으로 적은 듯 작게 */
+.cover-label--hand {
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: calc(7 * var(--u));
+  padding-bottom: calc(5 * var(--u));
+}
+.cover-label--hand .cover-label__text {
+  font-family: 'Nothing You Could Do', 'Snell Roundhand', cursive;
+  font-size: calc(13 * var(--u));
+  line-height: 1.6;
+  transform: rotate(-3deg);
+}
+
+/* 타자기: 아래 가운데, 영화 자막처럼 작게 */
+.cover-label--type {
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: calc(8 * var(--u));
+}
+.cover-label--type .cover-label__text {
+  font-family: 'Courier Prime', 'Courier New', monospace;
+  font-size: calc(6.4 * var(--u));
+  letter-spacing: 0.04em;
+}
+
+/* 양끝: 사진 가운데를 비우고 play / list를 양쪽에 */
+.cover-label--split {
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 calc(8 * var(--u));
+}
+.cover-label--split .cover-label__text {
+  font-family: 'Cormorant Garamond', 'Times New Roman', serif;
+  font-style: italic;
+  font-weight: 300;
+  font-size: calc(12 * var(--u));
+  line-height: 1.3;
+  padding: 0 0.2em;
+}
+
+/* 선: 왼쪽 아래 작은 기울임 세리프에서 가는 선이 이어진다 */
+.cover-label--line {
+  align-items: flex-end;
+  gap: calc(3 * var(--u));
+  padding: 0 calc(7 * var(--u)) calc(6 * var(--u));
+}
+.cover-label--line .cover-label__text {
+  font-family: 'Cormorant Garamond', 'Times New Roman', serif;
+  font-style: italic;
+  font-weight: 300;
+  font-size: calc(9.4 * var(--u));
+  line-height: 1.3;
+}
+.cover-label--line::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  margin-bottom: calc(4.7 * var(--u));
+  background: currentColor;
+  opacity: 0.6;
 }
 
 /* ── 편집 모달: 문구 모양 고르기 ── */
