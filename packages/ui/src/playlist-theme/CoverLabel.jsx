@@ -2,14 +2,16 @@ import React from 'react';
 import { COVER_LABEL_STYLES, COVER_LABEL_TONES, parseCoverUrl } from './coverLabel.js';
 import './CoverLabel.css';
 
-/** 커버 위에 얹는 "PLAYLIST" 문구. 커버 크기에 맞춰 글자 크기가 함께 바뀐다 */
+/** 커버 위에 얹는 "playlist" 문구. 커버 크기에 맞춰 글자 크기가 함께 바뀐다 */
 export function CoverLabel({ label }) {
   if (!label) return null;
   const style = COVER_LABEL_STYLES.find((s) => s.value === label.style);
   if (!style) return null;
   return (
     <div className={`cover-label cover-label--${style.value} cover-label--${label.tone || 'light'}`} aria-hidden="true">
-      <span className="cover-label__text">{style.text}</span>
+      {style.parts.map((text) => (
+        <span key={text} className="cover-label__text">{text}</span>
+      ))}
     </div>
   );
 }
@@ -29,7 +31,7 @@ export default function PlaylistCoverImage({ url, alt = '', className, onError, 
 }
 
 /**
- * 문구 모양(없음 + 4가지)과 색(밝게/어둡게) 고르기. 웹 앱 편집 모달과 관리자 편집 화면이 함께 쓴다.
+ * 문구 모양(없음 + 8가지)과 색(밝게/어둡게) 고르기. 웹 앱 편집 모달과 관리자 편집 화면이 함께 쓴다.
  * - imageSrc: 해시를 뗀 커버 이미지 주소. 없으면 고를 수 없게 막는다
  * - value: { style, tone } | null
  */
