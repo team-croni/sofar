@@ -1,0 +1,36 @@
+/* 커버 필터 고르기. 작은 그림은 문구 고르기(cover-label-option)와 같은 모양을 쓴다 */
+.cover-filter-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.cover-filter-presets {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.cover-filter-slider {
+  display: grid;
+  grid-template-columns: 5.2rem minmax(0, 1fr) 2.2rem;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.cover-filter-slider.is-disabled {
+  opacity: 0.45;
+}
+
+.cover-filter-slider__value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cover-filter-hint {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}

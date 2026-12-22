@@ -35,6 +35,7 @@ export {
   CoverLabel,
   CoverLabelPicker,
 } from './playlist-theme/CoverLabel.jsx';
+export { default as CoverFilterPicker } from './playlist-theme/CoverFilterPicker.jsx';
 export {
   COVER_LABEL_STYLES,
   COVER_LABEL_TONES,

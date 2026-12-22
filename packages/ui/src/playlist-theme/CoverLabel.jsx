@@ -1,9 +1,10 @@
 import React from 'react';
 import { COVER_LABEL_STYLES, COVER_LABEL_TONES, cleanCoverText, parseCoverUrl } from './coverLabel.js';
+import { coverFilterLayers } from './coverFilter.js';
 import './CoverLabel.css';
 
-/** 커버 위에 얹는 "playlist" 문구. 커버 크기에 맞춰 글자 크기가 함께 바뀐다. src는 사진을 다시 그리는 폴라로이드에만 쓴다 */
-export function CoverLabel({ label, src }) {
+/** 커버 위에 얹는 "playlist" 문구. 커버 크기에 맞춰 글자 크기가 함께 바뀐다. src와 filter는 사진을 다시 그리는 폴라로이드에만 쓴다 */
+export function CoverLabel({ label, src, filter = null }) {
   if (!label) return null;
   const style = COVER_LABEL_STYLES.find((s) => s.value === label.style);
   if (!style) return null;
@@ -16,7 +17,7 @@ export function CoverLabel({ label, src }) {
         <div className="cover-print">
           <div className="cover-print__card">
             {/* 카드·미리보기마다 있는 '… img' 크기 규칙에 걸리지 않게 배경 이미지로 그린다 */}
-            {src && <span className="cover-print__photo" style={{ backgroundImage: `url(${JSON.stringify(src)})` }} />}
+            {src && <span className="cover-print__photo" style={{ backgroundImage: [...coverFilterLayers(filter, label), `url(${JSON.stringify(src)})`].join(', ') }} />}
             {parts}
           </div>
         </div>
@@ -25,16 +26,24 @@ export function CoverLabel({ label, src }) {
   );
 }
 
+/** 커버 사진 위에 겹치는 필터. 사진과 문구 사이에 둔다 (폴라로이드는 종이 안의 사진에만 겹치므로 CoverLabel이 그린다) */
+export function CoverFilterLayer({ filter, label = null }) {
+  const layers = label?.style === 'frame' ? [] : coverFilterLayers(filter, label);
+  if (!layers.length) return null;
+  return <div className="cover-filter" style={{ backgroundImage: layers.join(', ') }} aria-hidden="true" />;
+}
+
 /**
- * 커스텀 커버 이미지 + (있으면) 문구.
- * cover_url에 담긴 문구 설정을 읽어서 함께 그린다.
+ * 커스텀 커버 이미지 + (있으면) 필터 · 문구.
+ * cover_url에 담긴 설정을 읽어서 함께 그린다.
  */
 export default function PlaylistCoverImage({ url, alt = '', className, onError, draggable = false }) {
-  const { src, label } = parseCoverUrl(url);
+  const { src, label, filter } = parseCoverUrl(url);
   return (
     <div className="cover-label-host">
       <img key={src} src={src} alt={alt} className={className} draggable={draggable} onError={onError} />
-      <CoverLabel label={label} src={src} />
+      <CoverFilterLayer filter={filter} label={label} />
+      <CoverLabel label={label} src={src} filter={filter} />
     </div>
   );
 }
@@ -50,8 +59,9 @@ function todayStamp() {
  * 문구 모양(없음 + 11가지)과 색(밝게/어둡게), 직접 쓴 문구 고르기. 웹 앱 편집 모달과 관리자 편집 화면이 함께 쓴다.
  * - imageSrc: 해시를 뗀 커버 이미지 주소. 없으면 고를 수 없게 막는다
  * - value: { style, tone, text? } | null
+ * - filter: 사진에 건 필터. 작은 그림에도 같이 걸어 고른 뒤의 모습을 보여 준다
  */
-export function CoverLabelPicker({ imageSrc, value, onChange, disabled = false }) {
+export function CoverLabelPicker({ imageSrc, value, filter = null, onChange, disabled = false }) {
   const src = (imageSrc || '').trim();
   const locked = disabled || !src;
   const tone = value?.tone || 'light';
@@ -80,6 +90,7 @@ export function CoverLabelPicker({ imageSrc, value, onChange, disabled = false }
         </button>
         {COVER_LABEL_STYLES.map((style) => {
           const active = value?.style === style.value;
+          const preview = active ? value : { style: style.value, tone };
           return (
             <button
               key={style.value}
@@ -95,7 +106,8 @@ export function CoverLabelPicker({ imageSrc, value, onChange, disabled = false }
               <span className="cover-label-option__thumb">
                 {src && <img src={src} alt="" draggable={false} />}
                 <span className="cover-label-host">
-                  <CoverLabel label={active ? value : { style: style.value, tone }} src={src} />
+                  <CoverFilterLayer filter={filter} label={preview} />
+                  <CoverLabel label={preview} src={src} filter={filter} />
                 </span>
               </span>
               <span className="cover-label-option__name">{style.label}</span>

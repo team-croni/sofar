@@ -5,6 +5,7 @@ import {
   PLAYLIST_COVER_PRESETS,
   COVER_SEARCH_KEYWORDS,
   PlaylistCoverImage,
+  CoverFilterPicker,
   CoverLabelPicker,
   parseCoverUrl,
   buildCoverUrl,
@@ -15,8 +16,8 @@ import AutoMosaicCover from './AutoMosaicCover';
 /** '커버' 탭: 큰 미리보기 + 고르기(추천·검색·링크) */
 export default function PlaylistCoverPanel() {
   const { formData, isUserType, handleChange } = usePlaylistEditor();
-  // formData.cover에는 이미지 주소 끝에 "PLAYLIST" 문구 설정(#sofar-label=…)이 붙어 있을 수 있다
-  const { src: coverSrc, label: coverLabel } = parseCoverUrl(formData.cover || '');
+  // formData.cover에는 이미지 주소 끝에 문구 · 필터 설정(#sofar-label=… · #sofar-filter=…)이 붙어 있을 수 있다
+  const { src: coverSrc, label: coverLabel, filter: coverFilter } = parseCoverUrl(formData.cover || '');
 
   return (
     <div className="ple-fields">
@@ -48,12 +49,29 @@ export default function PlaylistCoverPanel() {
 
       <ImageSearchPicker
         value={coverSrc}
-        onChange={(url) => handleChange('cover', buildCoverUrl(url, coverLabel))}
+        onChange={(url) => handleChange('cover', buildCoverUrl(url, coverLabel, coverFilter))}
         presets={PLAYLIST_COVER_PRESETS}
         keywords={COVER_SEARCH_KEYWORDS}
         aspect="square"
         emptyLabel="자동"
       />
+
+      <div className="ple-cover-label">
+        <div className="ple-cover-label-head">
+          <span className="ple-cover-label-title">커버 필터</span>
+          <span className="ple-muted">
+            {coverSrc
+              ? '사진이 너무 밝거나 어두워 문구가 잘 보이지 않을 때 조절합니다.'
+              : '커버 이미지를 고르면 필터를 조절할 수 있습니다.'}
+          </span>
+        </div>
+        <CoverFilterPicker
+          imageSrc={coverSrc}
+          label={coverLabel}
+          value={coverFilter}
+          onChange={(filter) => handleChange('cover', buildCoverUrl(coverSrc, coverLabel, filter))}
+        />
+      </div>
 
       <div className="ple-cover-label">
         <div className="ple-cover-label-head">
@@ -67,7 +85,8 @@ export default function PlaylistCoverPanel() {
         <CoverLabelPicker
           imageSrc={coverSrc}
           value={coverLabel}
-          onChange={(label) => handleChange('cover', buildCoverUrl(coverSrc, label))}
+          filter={coverFilter}
+          onChange={(label) => handleChange('cover', buildCoverUrl(coverSrc, label, coverFilter))}
         />
       </div>
     </div>

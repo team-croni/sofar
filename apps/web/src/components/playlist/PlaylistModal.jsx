@@ -8,6 +8,7 @@ import {
   PLAYLIST_COVER_PRESETS,
   COVER_SEARCH_KEYWORDS,
   PlaylistCoverImage,
+  CoverFilterPicker,
   CoverLabelPicker,
   parseCoverUrl,
   buildCoverUrl,
@@ -48,6 +49,7 @@ export default function PlaylistModal({
   const [coverUrl, setCoverUrl] = useState('');
   // 커버 위 "PLAYLIST" 문구 ({ style, tone } | null). 저장할 때 cover_url 해시로 합친다
   const [coverLabel, setCoverLabel] = useState(null);
+  const [coverFilter, setCoverFilter] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [theme, setTheme] = useState(() => normalizeTheme(null));
   const [activeTab, setActiveTab] = useState('info');
@@ -59,11 +61,13 @@ export default function PlaylistModal({
         const parsed = parseCoverUrl(initialPlaylist.cover_url || initialPlaylist.cover || '');
         setCoverUrl(parsed.src || '');
         setCoverLabel(parsed.label);
+        setCoverFilter(parsed.filter);
         setTheme(getPlaylistTheme(initialPlaylist));
       } else {
         setTitle('');
         setCoverUrl('');
         setCoverLabel(null);
+        setCoverFilter(null);
         setTheme(normalizeTheme(null));
       }
       setActiveTab('info');
@@ -79,7 +83,7 @@ export default function PlaylistModal({
       setIsSubmitting(true);
       await onSubmit({
         title: title.trim(),
-        cover_url: buildCoverUrl(coverUrl, coverLabel),
+        cover_url: buildCoverUrl(coverUrl, coverLabel, coverFilter),
         now_playing_theme: normalizeTheme(theme)
       });
       onClose();
@@ -95,7 +99,7 @@ export default function PlaylistModal({
       return (
         <div className="folder-tile-cover custom-cover">
           <PlaylistCoverImage
-            url={buildCoverUrl(coverUrl, coverLabel)}
+            url={buildCoverUrl(coverUrl, coverLabel, coverFilter)}
             alt="커버 미리보기"
             className="folder-custom-cover-img"
             onError={(e) => {
@@ -258,6 +262,18 @@ export default function PlaylistModal({
 
                 <section className="pe-section">
                   <div className="pe-section-head">
+                    <span className="pe-section-title">커버 필터</span>
+                    <span className="pe-section-desc">
+                      {coverUrl.trim()
+                        ? '사진이 너무 밝거나 어두워 문구가 잘 보이지 않을 때 조절합니다.'
+                        : '커버 이미지를 고르면 필터를 조절할 수 있습니다.'}
+                    </span>
+                  </div>
+                  <CoverFilterPicker imageSrc={coverUrl} label={coverLabel} value={coverFilter} onChange={setCoverFilter} />
+                </section>
+
+                <section className="pe-section">
+                  <div className="pe-section-head">
                     <span className="pe-section-title">커버 문구</span>
                     <span className="pe-section-desc">
                       {coverUrl.trim()
@@ -265,7 +281,7 @@ export default function PlaylistModal({
                         : '커버 이미지를 고르면 문구를 넣을 수 있습니다.'}
                     </span>
                   </div>
-                  <CoverLabelPicker imageSrc={coverUrl} value={coverLabel} onChange={setCoverLabel} />
+                  <CoverLabelPicker imageSrc={coverUrl} value={coverLabel} filter={coverFilter} onChange={setCoverLabel} />
                 </section>
               </>
             ) : (

@@ -8,6 +8,13 @@
   container-type: inline-size;
 }
 
+/* 사진 위에 얇게 겹치는 필터 색 (coverFilter.js) */
+.cover-filter {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
 .cover-label {
   --u: calc(1cqw * var(--playlist-cover-label-scale, 1));
   position: absolute;
@@ -253,6 +260,11 @@
   color: var(--text-secondary);
   font-size: 0.72rem;
   cursor: pointer;
+}
+
+.cover-label-option__name {
+  white-space: nowrap;
+  letter-spacing: -0.02em;
 }
 
 .cover-label-option:disabled {
