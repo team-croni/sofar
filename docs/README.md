@@ -10,7 +10,7 @@
 | [channel-spec.md](./channel-spec.md) | 2026-12-22 | sofar 공식 채널(/@sofar) | v1.2.0 |
 | [supabase_profile_handles.sql](./supabase_profile_handles.sql) | 2026-11-24 | 핸들(@아이디) 컬럼·규칙·자동 생성·30일 변경 제한, 브라우저 직접 변경 차단, 표시 이름 정리·사칭 방지, 관리자 핸들 초기화 | v1.1.0 |
 | [supabase_profile_demographics.sql](./supabase_profile_demographics.sql) | 2026-11-24 | 출생 연도·성별(선택) 별도 테이블, API만 접근, profiles의 미사용 컬럼 제거 | v1.0.0 |
-| [recommendation-spec.md](./recommendation-spec.md) | 2026-12-22 | 추천 탭에서 sofar와 리스너 플레이리스트를 똑같이 다룸, 최대 30개, 관리자 노출 기간 제거 | v1.8.0 |
+| [recommendation-spec.md](./recommendation-spec.md) | 2026-12-23 | 추천 탭에서 sofar와 리스너 플레이리스트를 똑같이 다룸, 최대 50개, 관리자 노출 기간 제거 | v1.8.1 |
 | [supabase_rec_dashboard.sql](./supabase_rec_dashboard.sql) | 2026-11-24 | 관리자 추천 성과 대시보드 집계 함수 (버전별·일별·팔별·학습·이웃) | v1.0.0 |
 | [supabase_rec_cf.sql](./supabase_rec_cf.sql) | 2026-11-23 | 곡별 '함께 들은 곡' 이웃 테이블, 매일 다시 계산하는 함수, cf 팔 허용 | v1.0.0 |
 | [supabase_rec_ltr.sql](./supabase_rec_ltr.sql) | 2026-11-23 | 서버 추천 기록(점수 재료), 학습 가중치 버전, 학습 데이터 함수, 2년 자동 파기 | v1.0.0 |

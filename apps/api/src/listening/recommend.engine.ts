@@ -955,7 +955,7 @@ const MAX_TRACK_SHELVES = 5;
 const LISTENER_TOP = 8;
 const LISTENER_FRESH = 4;
 /** 공유 플레이리스트가 홈에 나오는 곳은 이 목록뿐이라, 뒤로 밀린 것도 보이도록 넉넉히 준다 */
-const LISTENER_MAX = 30;
+const LISTENER_MAX = 50;
 /** 공유 플레이리스트가 이보다 적으면 장르별 인기곡 목록을 취향순으로 채운다. 웹은 12개 미만이면 장르 탭을 먼저 연다 (MIN_RECOMMENDED_DEFAULT) */
 const LISTENER_FILL_MIN = 12;
 
