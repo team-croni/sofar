@@ -1,5 +1,5 @@
 import { Controller, Get, Post, Body, Query } from '@nestjs/common';
-import { ChartService, ChartTrack, CategoryPlaylist } from './chart.service';
+import { ChartService, ChartTrack, GenrePlaylist } from './chart.service';
 
 @Controller('chart')
 export class ChartController {
@@ -35,48 +35,15 @@ export class ChartController {
     };
   }
 
+  /** 장르별 인기곡 목록 (홈 '장르' 탭) */
   @Get('categories')
-  async getCategoryPlaylists(): Promise<{
+  async getGenrePlaylists(): Promise<{
     success: boolean;
     count: number;
-    data: CategoryPlaylist[];
+    data: GenrePlaylist[];
   }> {
     const playlists = await this.chartService.applyVideoMappingsToPlaylists(
-      await this.chartService.getCuratedCategoryPlaylists(),
-    );
-    return {
-      success: true,
-      count: playlists.length,
-      data: playlists,
-    };
-  }
-
-  @Get('youtube-curated')
-  async getCuratedYoutubePlaylists(): Promise<{
-    success: boolean;
-    count: number;
-    data: CategoryPlaylist[];
-  }> {
-    const playlists = await this.chartService.applyVideoMappingsToPlaylists(
-      await this.chartService.getCuratedYoutubePlaylists(),
-    );
-    return {
-      success: true,
-      count: playlists.length,
-      data: playlists,
-    };
-  }
-
-  // 기존 youtube-curated 경로는 호환성을 위해 유지한다. 새 클라이언트는 후보 생성의
-  // 실제 역할을 드러내는 아래 경로를 사용한다.
-  @Get('theme-candidates')
-  async getThemeCandidates(): Promise<{
-    success: boolean;
-    count: number;
-    data: CategoryPlaylist[];
-  }> {
-    const playlists = await this.chartService.applyVideoMappingsToPlaylists(
-      await this.chartService.getCuratedYoutubePlaylists(),
+      await this.chartService.getGenrePlaylists(),
     );
     return {
       success: true,

@@ -42,14 +42,14 @@ export function PlaylistMosaicCover({ playlist }) {
 }
 
 /**
- * 앱 전체에서 쓰는 플레이리스트 카드 (홈 추천, sofar 플레이리스트, 사이드바, 내 정보)
+ * 앱 전체에서 쓰는 플레이리스트 카드 (홈 추천·장르, 채널, 사이드바, 내 정보)
  * - 뒤에 카드가 겹친 모양으로 노래 카드와 구분
  * - 카드 어디를 눌러도 onOpen (사이드바에 그 플레이리스트를 연다). 재생은 더보기 메뉴의 '전체 재생'으로
  * - 공용 뼈대(.media-card*)는 ui/MediaCard.css, 플레이리스트에만 있는 모양은 PlaylistCard.css
  * - 아래 줄에 만든 사람(아바타 + 이름) · 곡 수, 그 아래 추천 이유
  *   (곡 수는 커버 위에 얹지 않는다: 작은 커버의 이미지를 가리지 않게)
  * - 겹친 카드 모양으로 이미 플레이리스트임이 드러나므로 "플레이리스트" 같은 종류 표시는 넣지 않는다
- * - showAuthor={false}면 만든 사람 줄을 숨긴다 (예: 모두 sofar가 만든 'sofar 플레이리스트' 섹션)
+ * - showAuthor={false}면 만든 사람 줄을 숨긴다 (예: 한 사람의 플레이리스트만 모은 목록)
  * - likeCount가 1 이상이면 같은 줄 끝에 '♥ N'을 붙인다 (0이면 표시하지 않음)
  */
 export default function PlaylistCard({
@@ -57,7 +57,6 @@ export default function PlaylistCard({
   count,
   cover,
   coverOverlay = null,
-  official = false,
   showAuthor = true,
   subText,
   likeCount = 0,
@@ -107,7 +106,7 @@ export default function PlaylistCard({
         <span className="playlist-card__sub">
             {(subText || showAuthor) && (
               <span className="playlist-card__sub-main">
-                {subText ?? <PlaylistAuthor playlist={playlist} official={official} />}
+                {subText ?? <PlaylistAuthor playlist={playlist} />}
               </span>
             )}
             <span className="playlist-card__count" aria-label={`${trackCount}곡`}>

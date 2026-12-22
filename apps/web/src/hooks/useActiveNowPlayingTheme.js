@@ -6,7 +6,7 @@ import { getPlaylistTheme, normalizeTheme, subscribeThemes, getThemesVersion } f
 /**
  * 현재 재생 중인 플레이리스트의 Now Playing 테마를 반환합니다.
  * - 내 플레이리스트: 내 플레이리스트 행(또는 로컬 사본)의 테마
- * - 큐레이션 · 공유 플레이리스트: 재생할 때 받은 플레이리스트에 테마가 들어 있으면 그 테마 (관리자가 정한 값)
+ * - 공유 플레이리스트: 재생할 때 받은 플레이리스트에 테마가 들어 있으면 그 테마 (만든 사람이나 관리자가 정한 값)
  * - 그 밖의 출처(차트, 대기열 등)는 기본 테마
  */
 export function useActiveNowPlayingTheme() {

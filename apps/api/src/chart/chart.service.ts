@@ -1,5 +1,4 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { SeasonWindow, isInSeason, seasonOf } from './season';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -26,21 +25,19 @@ export interface ChartTrack {
   sofarPlayCount?: number;
   changeType?: 'up' | 'down' | 'same' | 'new';
   changeVal?: number | null;
-  source: 'bugs-live-crawler' | 'lastfm-discovery' | 'local-curation';
+  source: 'bugs-live-crawler';
   genre?: string;
   releaseYear?: number;
   enrichmentError?: string;
 }
 
-export interface CategoryPlaylist {
+/**
+ * 장르별 인기곡 목록 (id 'cat-…'). 음원 차트에서 자동으로 만들고 DB에는 저장하지 않는다.
+ * 사람이 만든 플레이리스트는 sofar 것도 모두 playlists 표에 있고 여기에 들어오지 않는다.
+ */
+export interface GenrePlaylist {
   id: string;
-  /**
-   * 'recommend'는 홈 플레이리스트 '추천' 탭에만 보이는 플레이리스트.
-   * 예전 'situation'(상황) 행은 읽을 때 'theme'으로 바꾼다
-   */
-  category: 'genre' | 'theme' | 'recommend';
-  /** 장르·테마 플레이리스트를 홈 '추천' 탭에도 함께 보여 줄지 */
-  showInRecommend?: boolean;
+  category: 'genre';
   categoryLabel: string;
   title: string;
   subtitle: string;
@@ -49,13 +46,6 @@ export interface CategoryPlaylist {
   author: string;
   trackCount: number;
   tracks: ChartTrack[];
-  /** 관리자가 정한 Now Playing 테마 (배경·효과). 없으면 기본 화면 */
-  now_playing_theme?: Record<string, unknown> | null;
-  /** 계절·기념일 큐레이션의 노출 기간 (매년 반복, 'MM-DD'). 기간 밖에는 목록에서 빠진다 */
-  season?: SeasonWindow | null;
-  /** 'admin' | 'curation_feed' 등 출처 */
-  source?: string | null;
-  createdAt?: string | null;
 }
 
 export interface MismatchLogItem {
@@ -372,118 +362,6 @@ export class ChartService implements OnModuleInit {
     const url = process.env.SUPABASE_URL || '';
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
     return { url, key };
-  }
-
-  /**
-   * 게시된 curated_playlists 행을 읽는다. now_playing_theme 열이 아직 없는 DB(마이그레이션 전)에서도
-   * 목록이 비지 않도록, 그 열 때문에 실패하면 열을 빼고 한 번 더 읽는다.
-   */
-  private async fetchCuratedRows(
-    filter: string,
-  ): Promise<Array<Record<string, unknown>> | null> {
-    const { url, key } = this.getSupabaseConfig();
-    const base =
-      'id,category,category_label,title,subtitle,cover,tag,author,tracks';
-    const headers = {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
-      Accept: 'application/json',
-    };
-    // 나중에 추가한 열(now_playing_theme, 노출 기간, source 등)이 아직 없는 DB에서도 목록이 비지 않게 없는 열만 빼고 다시 읽는다
-    let activeCols = [
-      'now_playing_theme',
-      'season_start',
-      'season_end',
-      'show_in_recommend',
-      'source',
-      'created_at',
-    ];
-    while (true) {
-      const select = [base, ...activeCols].join(',');
-      const response = await fetch(
-        `${url}/rest/v1/curated_playlists?${filter}&order=display_order.asc&select=${select}`,
-        { headers },
-      );
-      if (response.ok)
-        return (await response.json()) as Array<Record<string, unknown>>;
-      const text = await response.text().catch(() => '');
-      const missing =
-        response.status === 400
-          ? activeCols.filter((col) => text.includes(col))
-          : [];
-      if (missing.length > 0) {
-        activeCols = activeCols.filter((col) => !missing.includes(col));
-        continue;
-      }
-      if (response.status === 400 && activeCols.length > 0) {
-        activeCols = [];
-        continue;
-      }
-      this.logger.warn(
-        `[Curation] Curated playlist fetch failed: HTTP ${response.status}`,
-      );
-      return null;
-    }
-  }
-
-  /** 저장된 분류: 장르·추천이 아니면 테마 (예전 '상황' 포함) */
-  static categoryOf(value: unknown): CategoryPlaylist['category'] {
-    return value === 'genre' || value === 'recommend' ? value : 'theme';
-  }
-
-  /** 행의 Now Playing 테마 (객체일 때만) */
-  private static themeOf(row: Record<string, unknown>) {
-    const theme = row.now_playing_theme;
-    return theme && typeof theme === 'object' && !Array.isArray(theme)
-      ? (theme as Record<string, unknown>)
-      : null;
-  }
-
-  /**
-   * 수익화 이후(또는 후보 API가 비활성인 경우)에는 이 테이블의 관리자 확정본만
-   * 읽는다. 외부 음악 카탈로그/플레이리스트 호출은 전혀 하지 않는다.
-   */
-  private async getApprovedThemePlaylists(): Promise<CategoryPlaylist[]> {
-    const { url, key } = this.getSupabaseConfig();
-    if (!url || !key) return [];
-
-    try {
-      const rows = await this.fetchCuratedRows('is_active=eq.true');
-      if (!rows) return [];
-      const now = Date.now();
-      // 노출 기간이 있는 플레이리스트(크리스마스 등)는 기간 안에만 보여 준다
-      const inSeason = rows.filter((row) => {
-        const season = seasonOf(row.season_start, row.season_end);
-        return !season || isInSeason(season, now);
-      });
-      return inSeason.map((row) => {
-        const tracks = Array.isArray(row.tracks)
-          ? (row.tracks as ChartTrack[])
-          : [];
-        return {
-          id: String(row.id),
-          category: ChartService.categoryOf(row.category),
-          showInRecommend: row.show_in_recommend === true,
-          categoryLabel: String(row.category_label || 'sofar'),
-          title: String(row.title || ''),
-          subtitle: String(row.subtitle || ''),
-          cover: String(row.cover || ''),
-          tag: String(row.tag || ''),
-          author: String(row.author || 'sofar'),
-          trackCount: tracks.length,
-          tracks,
-          now_playing_theme: ChartService.themeOf(row),
-          season: seasonOf(row.season_start, row.season_end),
-          source: typeof row.source === 'string' ? row.source : null,
-          createdAt: typeof row.created_at === 'string' ? row.created_at : null,
-        };
-      });
-    } catch (error: any) {
-      this.logger.warn(
-        `[Curation] Approved playlist fetch error: ${error?.message || error}`,
-      );
-      return [];
-    }
   }
 
   // DB(youtube_resolution_cache)에서 searchQuery 목록에 맞는 캐시 데이터 일괄 조회
@@ -890,7 +768,7 @@ export class ChartService implements OnModuleInit {
     this.isEnriching = false;
   }
 
-  // 섹션 1: 뜨고 있는 음악 (순위 급상승 UP & 신규 진입 NEW 곡 우선 큐레이션 알고리즘)
+  // 섹션 1: 뜨고 있는 음악 (순위 급상승 UP & 신규 진입 NEW 곡 우선)
   async getTopCharts(limit = 20): Promise<ChartTrack[]> {
     const liveTracks = await this.scrapeLiveChart();
     const targetLimit = Math.min(Math.max(limit, 1), 50);
@@ -1550,7 +1428,7 @@ export class ChartService implements OnModuleInit {
    * 관리자 대시보드용: 오늘 일일 조회수/인기 높은 플레이리스트 Top 5
    */
   async getDailyTopPlaylists(
-    curatedPlaylists: any[] = [],
+    genrePlaylists: any[] = [],
     userPlaylists: any[] = [],
     limit = 5,
   ): Promise<
@@ -1567,12 +1445,12 @@ export class ChartService implements OnModuleInit {
     }>
   > {
     const allPlaylists = [
-      ...curatedPlaylists.map((p) => ({
+      ...genrePlaylists.map((p) => ({
         id: p.id,
         title: p.title,
         author: p.author || 'sofar',
         cover: p.cover || p.cover_url || '',
-        category: p.category || 'theme',
+        category: 'genre',
         trackCount: p.tracks?.length || 0,
         isUser: false,
         displayOrder: p.display_order ?? 99,
@@ -1593,7 +1471,7 @@ export class ChartService implements OnModuleInit {
 
     // 가중치 및 순서 기반 일일 조회수 점수 산출
     const ranked = allPlaylists.map((pl, idx) => {
-      // 큐레이션 우선순위 + 트랙 개수 가중치 + 최신성 반영한 일일 뷰 산출
+      // 목록 순서 + 트랙 개수 가중치 + 최신성 반영한 일일 뷰 산출
       const baseViews = pl.isUser ? 120 : 500 - (pl.displayOrder || 0) * 35;
       const trackBonus = Math.min(100, (pl.trackCount || 0) * 5);
       const dailyViews = Math.max(15, baseViews + trackBonus);
@@ -2606,7 +2484,7 @@ export class ChartService implements OnModuleInit {
 
   /**
    * 응답으로 나가는 곡에 저장된 매칭을 반영한다.
-   * 큐레이션 곡은 추가할 때 복사해 둔 영상 ID를 그대로 갖고 있어서, 나중에 관리자가 수동 매칭을 바꾸거나
+   * 플레이리스트의 곡은 추가할 때 복사해 둔 영상 ID를 그대로 갖고 있어서, 나중에 관리자가 수동 매칭을 바꾸거나
    * 영상이 외부 재생 차단으로 대체돼도 그대로는 반영되지 않는다. 그래서 내보낼 때 다시 맞춘다.
    * 1) 관리자 수동 매칭(트랙 ID, "가수 곡명" 키)이 있으면 그 영상으로 바꾼다
    * 2) 곡의 영상이 차단돼 있으면 검색어 키로 저장된 대체 영상으로 바꾸고, 없으면 백그라운드에서 찾는다
@@ -2672,8 +2550,8 @@ export class ChartService implements OnModuleInit {
   }
 
   async applyVideoMappingsToPlaylists(
-    playlists: CategoryPlaylist[],
-  ): Promise<CategoryPlaylist[]> {
+    playlists: GenrePlaylist[],
+  ): Promise<GenrePlaylist[]> {
     return Promise.all(
       playlists.map(async (p) => ({
         ...p,
@@ -2955,7 +2833,9 @@ export class ChartService implements OnModuleInit {
       });
       if (!res.ok) return [];
       const json: any = await res.json();
-      const groups: any[] = Array.isArray(json?.data?.list) ? json.data.list : [];
+      const groups: any[] = Array.isArray(json?.data?.list)
+        ? json.data.list
+        : [];
       const items: any[] =
         groups.find((g) => g?.type === 'TRACK')?.list || groups[0]?.list || [];
 
@@ -3117,8 +2997,8 @@ export class ChartService implements OnModuleInit {
     return [];
   }
 
-  // 테마별/장르별/카테고리별 실시간 동적 전체 카탈로그 큐레이션 플레이리스트 생성 API
-  async getCuratedCategoryPlaylists(): Promise<CategoryPlaylist[]> {
+  /** 장르별 인기곡 목록을 실시간 음원 차트로 만든다 */
+  async getGenrePlaylists(): Promise<GenrePlaylist[]> {
     // 1단계: 벅스(Bugs) 공식 한국 장르별 차트 100% 데이터 수집 (장르별 세분화)
     const [
       balladTracks,
@@ -3179,7 +3059,7 @@ export class ChartService implements OnModuleInit {
       });
     };
 
-    const categoryPlaylists: CategoryPlaylist[] = [
+    const genrePlaylists: GenrePlaylist[] = [
       // ── 장르별 (Genre) — Bugs 실시간 차트 자동 생성 (세분화된 단일 장르) ──
       {
         id: 'cat-ballad',
@@ -3279,11 +3159,8 @@ export class ChartService implements OnModuleInit {
       },
     ];
 
-    // 관리자가 DB에 등록한 플레이리스트(장르 포함)는 getCuratedYoutubePlaylists가 모두 내려 준다.
-    // 여기서도 합치면 홈 장르 탭에 같은 플레이리스트가 두 번 보이므로 넣지 않는다.
-
     // 스크래핑 실패로 곡이 없는 플레이리스트는 내려보내지 않는다.
-    return categoryPlaylists.filter((p) => p.tracks.length > 0);
+    return genrePlaylists.filter((p) => p.tracks.length > 0);
   }
 
   /**
@@ -3435,14 +3312,5 @@ export class ChartService implements OnModuleInit {
     this.logger.log(
       `[Category Enrich Queue] Worker finished. All genre tracks are now fully resolved & saved to DB.`,
     );
-  }
-
-  /**
-   * 관리자가 DB에 확정해 둔 테마 큐레이션 플레이리스트만 제공한다 (예전 상황 분류 포함).
-   * 기존의 Last.fm/시드 기반 외부 후보 생성은 제거되었으며,
-   * 모든 큐레이션은 관리자 페이지(/admin)에서 직접 관리한다.
-   */
-  async getCuratedYoutubePlaylists(): Promise<CategoryPlaylist[]> {
-    return this.getApprovedThemePlaylists();
   }
 }

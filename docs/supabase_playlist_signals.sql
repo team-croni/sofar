@@ -60,7 +60,7 @@ ALTER TABLE public.playlist_share_visits ENABLE ROW LEVEL SECURITY;
 CREATE TABLE IF NOT EXISTS public.recommendation_feedback (
   viewer_key  TEXT NOT NULL,
   user_id     UUID REFERENCES auth.users(id) ON DELETE CASCADE,
-  item_type   TEXT NOT NULL CHECK (item_type IN ('track', 'curated', 'shared')),
+  item_type   TEXT NOT NULL CHECK (item_type IN ('track', 'curated', 'shared')),  -- curated: 장르별 인기곡 목록
   item_id     TEXT NOT NULL,          -- track_key 또는 플레이리스트 ID
   artist      TEXT,
   feedback    TEXT NOT NULL DEFAULT 'not_interested' CHECK (feedback IN ('not_interested')),

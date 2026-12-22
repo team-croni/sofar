@@ -1,9 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import {
-  isInRecommendTab,
-  isAwaitingReview,
-  isUserAwaitingReview,
-} from '../components/playlist-editor/editorUtils';
+import { isAwaitingReview } from '../components/playlist-editor/editorUtils';
 
 const AdminContext = createContext(null);
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
@@ -16,8 +12,10 @@ export function AdminProvider({ children }) {
     !!(sessionStorage.getItem('sofar_admin_key') || localStorage.getItem('sofar_admin_key'))
   );
 
-  const [playlists, setPlaylists] = useState([]);
-  const [userPlaylists, setUserPlaylists] = useState([]);
+  // 장르별 인기곡 목록 (차트로 자동 생성)
+  const [genrePlaylists, setGenrePlaylists] = useState([]);
+  // 공유 플레이리스트: 리스너 · 운영 계정 · sofar (운영 계정 것은 비공개도 온다)
+  const [sharedPlaylists, setSharedPlaylists] = useState([]);
   const [users, setUsers] = useState([]);
   const [userStats, setUserStats] = useState({
     totalUsers: 0,
@@ -51,38 +49,38 @@ export function AdminProvider({ children }) {
     },
   });
   const [isLoading, setIsLoading] = useState(false);
-  const [isUserLoading, setIsUserLoading] = useState(false);
+  const [isSharedLoading, setIsSharedLoading] = useState(false);
   const [isUsersLoading, setIsUsersLoading] = useState(false);
   const [isInsightsLoading, setIsInsightsLoading] = useState(false);
   const [isSearchRankingLoading, setIsSearchRankingLoading] = useState(false);
   const [isFetched, setIsFetched] = useState(false);
-  const [isUserFetched, setIsUserFetched] = useState(false);
+  const [isSharedFetched, setIsSharedFetched] = useState(false);
 
 
-  const fetchPlaylists = async (key = adminKey, silent = false) => {
+  const fetchGenrePlaylists = async (key = adminKey, silent = false) => {
     if (!key) return;
     if (!silent) setIsLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/admin/playlists`, {
+      const res = await fetch(`${API_BASE}/api/admin/genre-playlists`, {
         headers: { 'x-admin-key': key },
       });
       if (res.ok) {
         const json = await res.json();
         if (json.success && Array.isArray(json.data)) {
-          setPlaylists(json.data);
+          setGenrePlaylists(json.data);
         }
       }
     } catch (err) {
-      console.error('Failed to fetch admin playlists:', err);
+      console.error('Failed to fetch genre playlists:', err);
     } finally {
       if (!silent) setIsLoading(false);
       setIsFetched(true);
     }
   };
 
-  const fetchUserPlaylists = async (key = adminKey, silent = false) => {
+  const fetchSharedPlaylists = async (key = adminKey, silent = false) => {
     if (!key) return;
-    if (!silent) setIsUserLoading(true);
+    if (!silent) setIsSharedLoading(true);
     try {
       const res = await fetch(`${API_BASE}/api/admin/user-playlists`, {
         headers: { 'x-admin-key': key },
@@ -90,14 +88,14 @@ export function AdminProvider({ children }) {
       if (res.ok) {
         const json = await res.json();
         if (json.success && Array.isArray(json.data)) {
-          setUserPlaylists(json.data);
+          setSharedPlaylists(json.data);
         }
       }
     } catch (err) {
-      console.error('Failed to fetch user playlists:', err);
+      console.error('Failed to fetch shared playlists:', err);
     } finally {
-      if (!silent) setIsUserLoading(false);
-      setIsUserFetched(true);
+      if (!silent) setIsSharedLoading(false);
+      setIsSharedFetched(true);
     }
   };
 
@@ -191,7 +189,7 @@ export function AdminProvider({ children }) {
     const json = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(json?.message || '핸들을 초기화하지 못했습니다.');
     setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, handle: json.handle } : u)));
-    fetchUserPlaylists(adminKey, true);
+    fetchSharedPlaylists(adminKey, true);
     return json;
   };
 
@@ -206,7 +204,7 @@ export function AdminProvider({ children }) {
       if (res.ok) {
         setUsers((prev) => prev.filter((u) => u.id !== userId));
         fetchUserStats(adminKey);
-        fetchUserPlaylists(adminKey, true);
+        fetchSharedPlaylists(adminKey, true);
         return true;
       }
     } catch (err) {
@@ -450,8 +448,8 @@ export function AdminProvider({ children }) {
       sessionStorage.setItem('sofar_admin_key', key);
       setAdminKey(key);
       setIsLoggedIn(true);
-      fetchPlaylists(key);
-      fetchUserPlaylists(key);
+      fetchGenrePlaylists(key);
+      fetchSharedPlaylists(key);
       fetchUsers(key);
       fetchUserStats(key);
       fetchDashboardInsights(key);
@@ -466,8 +464,8 @@ export function AdminProvider({ children }) {
     localStorage.removeItem('sofar_admin_key');
     setAdminKey('');
     setIsLoggedIn(false);
-    setPlaylists([]);
-    setUserPlaylists([]);
+    setGenrePlaylists([]);
+    setSharedPlaylists([]);
     setUsers([]);
     setUserStats({
       totalUsers: 0,
@@ -512,8 +510,8 @@ export function AdminProvider({ children }) {
   useEffect(() => {
     const savedKey = sessionStorage.getItem('sofar_admin_key') || localStorage.getItem('sofar_admin_key');
     if (savedKey) {
-      fetchPlaylists(savedKey);
-      fetchUserPlaylists(savedKey);
+      fetchGenrePlaylists(savedKey);
+      fetchSharedPlaylists(savedKey);
       fetchUsers(savedKey);
       fetchUserStats(savedKey);
       fetchDashboardInsights(savedKey);
@@ -522,24 +520,18 @@ export function AdminProvider({ children }) {
   }, []);
 
   const counts = useMemo(() => {
-    const visible = playlists;
+    const review = sharedPlaylists.filter(isAwaitingReview).length;
     return {
-    all: visible.length,
-    theme: visible.filter((p) => p.category === 'theme').length,
-    genre: visible.filter((p) => p.category === 'genre').length,
-    recommend: visible.filter(isInRecommendTab).length,
-    // 검토 대기: 아직 앱에 보이지 않는 큐레이션 + 운영 계정의 비공개 플레이리스트
-    review:
-      visible.filter(isAwaitingReview).length + userPlaylists.filter(isUserAwaitingReview).length,
-    user_shared: userPlaylists.filter((p) => !isUserAwaitingReview(p)).length,
-    users: users.length,
-    searchKeywords: searchRankingData.stats?.totalKeywordsCount || 0,
+      shared: sharedPlaylists.length - review,
+      review,
+      genre: genrePlaylists.length,
+      users: users.length,
+      searchKeywords: searchRankingData.stats?.totalKeywordsCount || 0,
     };
-  }, [playlists, userPlaylists, users, searchRankingData]);
-
+  }, [genrePlaylists, sharedPlaylists, users, searchRankingData]);
 
   // 사이드바 상태 (서브메뉴 토글 및 접힘 상태 로컬스토리지 동기화)
-  const [isCurationSubmenuOpen, setIsCurationSubmenuOpen] = useState(() => {
+  const [isPlaylistMenuOpen, setIsPlaylistMenuOpen] = useState(() => {
     const saved = localStorage.getItem('sofar_admin_curation_submenu_open');
     return saved !== null ? saved === 'true' : true;
   });
@@ -557,8 +549,8 @@ export function AdminProvider({ children }) {
   }, [isSidebarCollapsed]);
 
   useEffect(() => {
-    localStorage.setItem('sofar_admin_curation_submenu_open', String(isCurationSubmenuOpen));
-  }, [isCurationSubmenuOpen]);
+    localStorage.setItem('sofar_admin_curation_submenu_open', String(isPlaylistMenuOpen));
+  }, [isPlaylistMenuOpen]);
 
   useEffect(() => {
     localStorage.setItem('sofar_admin_right_sidebar_open', String(isRightSidebarOpen));
@@ -632,10 +624,10 @@ export function AdminProvider({ children }) {
   const value = {
     adminKey,
     isLoggedIn,
-    playlists,
-    setPlaylists,
-    userPlaylists,
-    setUserPlaylists,
+    genrePlaylists,
+    setGenrePlaylists,
+    sharedPlaylists,
+    setSharedPlaylists,
     users,
     setUsers,
     userStats,
@@ -645,15 +637,15 @@ export function AdminProvider({ children }) {
     searchRankingData,
     setSearchRankingData,
     isLoading,
-    isUserLoading,
+    isSharedLoading,
     isUsersLoading,
     isInsightsLoading,
     isSearchRankingLoading,
     isFetched,
-    isUserFetched,
+    isSharedFetched,
     counts,
-    fetchPlaylists,
-    fetchUserPlaylists,
+    fetchGenrePlaylists,
+    fetchSharedPlaylists,
     fetchUsers,
     fetchUserStats,
     updateUserStatus,
@@ -675,8 +667,8 @@ export function AdminProvider({ children }) {
     logout,
 
     // 사이드바 상태
-    isCurationSubmenuOpen,
-    setIsCurationSubmenuOpen,
+    isPlaylistMenuOpen,
+    setIsPlaylistMenuOpen,
     isSidebarCollapsed,
     setIsSidebarCollapsed,
     // 오른쪽 사이드바 상태 및 액션

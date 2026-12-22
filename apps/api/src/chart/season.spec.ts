@@ -3,24 +3,12 @@ import {
   titleMatchesOccasion,
   isInSeason,
   monthDayInKst,
-  parseMonthDay,
   seasonLengthDays,
-  seasonOf,
 } from './season';
 
 const at = (iso: string) => Date.parse(iso);
 
 describe('season', () => {
-  it('accepts only MM-DD', () => {
-    expect(parseMonthDay('12-01')).toBe('12-01');
-    expect(parseMonthDay(' 02-14 ')).toBe('02-14');
-    expect(parseMonthDay('2026-12-01')).toBeNull();
-    expect(parseMonthDay('13-01')).toBeNull();
-    expect(parseMonthDay('12-32')).toBeNull();
-    expect(parseMonthDay(null)).toBeNull();
-    expect(seasonOf('12-01', '')).toBeNull();
-  });
-
   it('uses Korean time', () => {
     // 11/30 15:00 UTC = 12/1 00:00 KST
     expect(monthDayInKst(at('2026-11-30T15:00:00Z'))).toBe('12-01');

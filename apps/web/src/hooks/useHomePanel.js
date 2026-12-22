@@ -20,7 +20,7 @@ export function useHomePanel() {
     toggleShuffleFor,
   } = useAudio();
 
-  const { topTracks, statTracks, sharedPlaylists, categoryPlaylists, isLoading: feedLoading } = useHomeFeed();
+  const { topTracks, statTracks, sharedPlaylists, genrePlaylists, isLoading: feedLoading } = useHomeFeed();
 
   const isTrackCurrent = (track) => {
     return isMatchTrack(track, currentTrack);
@@ -74,7 +74,7 @@ export function useHomePanel() {
     topTracks,
     statTracks,
     sharedPlaylists,
-    categoryPlaylists,
+    genrePlaylists,
     feedLoading,
     currentTrack,
     activeSharedPlaylist,

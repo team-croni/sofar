@@ -1,29 +1,74 @@
 import { Injectable } from '@nestjs/common';
 import { supabaseRest } from '../../listening/supabase-rest';
 import {
+  createOfficialPlaylist,
+  deletePlaylists,
+  NewPlaylistInput,
+  PlaylistTrackInput,
+  replaceTracks,
+  setPlaylistsPublic,
+} from '../../playlists/playlist-store';
+import {
   DEFAULT_FEED_SETTINGS,
   FeedCatalog,
   FeedCategoryEntry,
   FeedRequest,
   FeedRequestOptions,
   FeedSettings,
+  FeedSkippedTrack,
+  PlaylistFeedInfo,
 } from './curation-feed.types';
 
 /** 피드 발신자가 가져간 뒤 이만큼 지나도 끝나지 않은 요청은 다시 내준다 */
 const REQUEST_CLAIM_TTL_MS = 30 * 60_000;
 
-/** curated_playlists에서 피드 갱신에 필요한 열 */
-export interface FeedPlaylistRow {
+/**
+ * 피드로 받은 플레이리스트의 장부 (curated_playlists 표, source='curation_feed').
+ * 플레이리스트 자체는 받는 즉시 sofar 공식 계정의 공유 플레이리스트(playlists)가 되고,
+ * 여기에는 무엇을 어떤 리비전으로 받았는지와 관리자 화면에 보여 줄 정보만 남긴다.
+ */
+export interface FeedRecord {
   id: string;
-  title: string;
-  cover: string;
-  is_active: boolean;
+  external_id: string | null;
   external_revision: string | null;
-  external_meta: {
-    title?: string;
-    cover?: string;
-    skipped?: unknown[];
-  } | null;
+  external_meta: FeedRecordMeta | null;
+}
+
+export interface FeedRecordMeta {
+  /** 이 피드로 만든 playlists.id */
+  playlistId?: string;
+  /** 피드가 마지막으로 보낸 제목·표지. 지금 값과 다르면 관리자가 고친 것으로 본다 */
+  title?: string;
+  cover?: string;
+  skipped?: FeedSkippedTrack[];
+  origin?: PlaylistFeedInfo['origin'];
+  requestId?: string;
+  concept?: string;
+  titleSuggestions?: string[];
+}
+
+const RECORD_COLUMNS = 'id,external_id,external_revision,external_meta';
+
+/** 공유 플레이리스트 id → 피드 정보 (관리자 목록에 붙인다). 읽지 못하면 빈 목록 */
+export async function loadPlaylistFeedInfo(): Promise<
+  Map<string, PlaylistFeedInfo>
+> {
+  const res = await supabaseRest<FeedRecord[]>(
+    `curated_playlists?source=eq.curation_feed&select=${RECORD_COLUMNS}&order=created_at.desc&limit=1000`,
+  );
+  const map = new Map<string, PlaylistFeedInfo>();
+  for (const row of res.data || []) {
+    const meta = row.external_meta;
+    if (!meta?.playlistId) continue;
+    map.set(meta.playlistId, {
+      key: (row.external_id || '').replace(/^cf:/, ''),
+      origin: meta.origin ?? 'category',
+      concept: meta.concept ?? null,
+      titleSuggestions: meta.titleSuggestions ?? [],
+      skipped: meta.skipped ?? [],
+    });
+  }
+  return map;
 }
 
 interface RequestRow {
@@ -135,28 +180,37 @@ export class CurationFeedRepository {
     return toSettings(row);
   }
 
-  async findByExternalId(externalId: string): Promise<FeedPlaylistRow | null> {
-    const res = await supabaseRest<FeedPlaylistRow[]>(
-      `curated_playlists?external_id=eq.${encodeURIComponent(externalId)}&select=id,title,cover,is_active,external_revision,external_meta`,
+  // ───────── 받은 플레이리스트 장부 ─────────
+
+  async findRecord(externalId: string): Promise<FeedRecord | null> {
+    const res = await supabaseRest<FeedRecord[]>(
+      `curated_playlists?external_id=eq.${encodeURIComponent(externalId)}&select=${RECORD_COLUMNS}`,
     );
-    if (!res.ok)
-      throw new FeedStorageError(res.error || 'playlist read failed');
+    if (!res.ok) throw new FeedStorageError(res.error || 'record read failed');
     return res.data?.[0] ?? null;
   }
 
-  async insertPlaylist(row: Record<string, unknown>): Promise<string> {
-    const res = await supabaseRest<Array<{ id: string }>>('curated_playlists', {
-      method: 'POST',
-      headers: { Prefer: 'return=representation' },
-      body: JSON.stringify(row),
-    });
-    const id = res.data?.[0]?.id;
-    if (!res.ok || !id)
-      throw new FeedStorageError(res.error || 'playlist insert failed');
-    return id;
+  /** 공유 플레이리스트 id로 장부를 찾는다 (피드로 받지 않은 것은 빠진다) */
+  async findRecordsByPlaylist(playlistIds: string[]): Promise<FeedRecord[]> {
+    if (playlistIds.length === 0) return [];
+    const res = await supabaseRest<FeedRecord[]>(
+      `curated_playlists?source=eq.curation_feed&${encodeURIComponent('external_meta->>playlistId')}=in.(${idList(playlistIds)})&select=${RECORD_COLUMNS}`,
+    );
+    if (!res.ok) throw new FeedStorageError(res.error || 'record read failed');
+    return res.data || [];
   }
 
-  async updatePlaylist(
+  async insertRecord(row: Record<string, unknown>): Promise<void> {
+    const res = await supabaseRest('curated_playlists', {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify(row),
+    });
+    if (!res.ok)
+      throw new FeedStorageError(res.error || 'record insert failed');
+  }
+
+  async updateRecord(
     id: string,
     patch: Record<string, unknown>,
   ): Promise<void> {
@@ -169,42 +223,67 @@ export class CurationFeedRepository {
       },
     );
     if (!res.ok)
-      throw new FeedStorageError(res.error || 'playlist update failed');
+      throw new FeedStorageError(res.error || 'record update failed');
   }
 
-  /** 피드 플레이리스트 여러 개를 한 번에 바꾼다 (피드로 받은 것만). 바뀐 id 목록을 돌려준다 */
-  async updateFeedPlaylists(
-    ids: string[],
-    patch: Record<string, unknown>,
-  ): Promise<string[]> {
-    if (ids.length === 0) return [];
-    const res = await supabaseRest<Array<{ id: string }>>(
-      `curated_playlists?source=eq.curation_feed&id=in.(${idList(ids)})&select=id`,
+  async deleteRecords(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const res = await supabaseRest(
+      `curated_playlists?source=eq.curation_feed&id=in.(${idList(ids)})`,
+      { method: 'DELETE', headers: { Prefer: 'return=minimal' } },
+    );
+    if (!res.ok)
+      throw new FeedStorageError(res.error || 'record delete failed');
+  }
+
+  // ───────── 공유 플레이리스트 (sofar 공식 계정) ─────────
+
+  createPlaylist(input: NewPlaylistInput): Promise<string> {
+    return createOfficialPlaylist(input);
+  }
+
+  /** 지금 제목·표지. 관리자가 지웠으면 null */
+  async readPlaylist(
+    id: string,
+  ): Promise<{ title: string; cover: string } | null> {
+    const res = await supabaseRest<
+      Array<{ title: string; cover_url: string | null }>
+    >(`playlists?id=eq.${encodeURIComponent(id)}&select=title,cover_url`);
+    if (!res.ok)
+      throw new FeedStorageError(res.error || 'playlist read failed');
+    const row = res.data?.[0];
+    return row ? { title: row.title, cover: row.cover_url || '' } : null;
+  }
+
+  /** 곡을 바꾸고, 준 값이 있으면 제목·표지도 바꾼다 (공개 여부는 건드리지 않는다) */
+  async updatePlaylist(
+    id: string,
+    patch: { title?: string; cover?: string; tracks: PlaylistTrackInput[] },
+  ): Promise<void> {
+    await replaceTracks(id, patch.tracks);
+    const body = {
+      ...(patch.title !== undefined ? { title: patch.title } : {}),
+      ...(patch.cover !== undefined ? { cover_url: patch.cover || null } : {}),
+    };
+    if (Object.keys(body).length === 0) return;
+    const res = await supabaseRest(
+      `playlists?id=eq.${encodeURIComponent(id)}`,
       {
         method: 'PATCH',
-        headers: { Prefer: 'return=representation' },
-        body: JSON.stringify(patch),
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify(body),
       },
     );
     if (!res.ok)
       throw new FeedStorageError(res.error || 'playlist update failed');
-    return (res.data || []).map((r) => r.id);
   }
 
-  /** 피드 플레이리스트를 지운다 (피드로 받은 것만). 지운 행의 id와 external_id를 돌려준다 */
-  async deleteFeedPlaylists(
-    ids: string[],
-  ): Promise<Array<{ id: string; external_id: string | null }>> {
-    if (ids.length === 0) return [];
-    const res = await supabaseRest<
-      Array<{ id: string; external_id: string | null }>
-    >(
-      `curated_playlists?source=eq.curation_feed&id=in.(${idList(ids)})&select=id,external_id`,
-      { method: 'DELETE', headers: { Prefer: 'return=representation' } },
-    );
-    if (!res.ok)
-      throw new FeedStorageError(res.error || 'playlist delete failed');
-    return res.data || [];
+  publishPlaylists(ids: string[]): Promise<string[]> {
+    return setPlaylistsPublic(ids, true);
+  }
+
+  deletePlaylists(ids: string[]): Promise<string[]> {
+    return deletePlaylists(ids);
   }
 
   /** 발신자가 마지막으로 보낸 추천 조합 목록. 아직 받은 적이 없으면 null */

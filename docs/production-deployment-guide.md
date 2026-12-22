@@ -1,7 +1,7 @@
 # Production Deployment Guide (프로덕션 배포 가이드)
 
-> **최종 수정일 (Date)**: 2026-08-20  
-> **문서 버전 (Version)**: v1.3.0
+> **최종 수정일 (Date)**: 2026-12-22  
+> **문서 버전 (Version)**: v1.4.0
 
 본 문서는 `sofar` 프로젝트의 서비스 배포 및 환경 구성 시 필요한 환경변수, Supabase Auth Webhook / Email Templates / OAuth 설정 및 보안 필수 체크리스트를 정리한 가이드라인입니다.
 
@@ -166,9 +166,28 @@ Google, Kakao 등 OAuth Provider를 연동할 경우 해당 플랫폼 개발자 
 ## 4. Supabase DB 마이그레이션 & RLS 점검
 
 운영 환경 Supabase 데이터베이스 생성 시 다음 SQL 스크립트들이 적용되어 있어야 합니다:
-1. `docs/supabase_curated_playlists.sql`: 큐레이션 플레이리스트 및 장르 카테고리 관리 테이블
+1. `docs/supabase_curated_playlists.sql`, `docs/supabase_curation_feed.sql`: 외부 큐레이션 피드 장부와 설정·요청 테이블
 2. `docs/supabase_trending_tracks_optimization.sql`: 트렌딩 트랙 캐시 및 인덱스 최적화
 3. `user_playlists`, `playlist_tracks`, `favorites`, `song_match_reports` 테이블에 RLS(Row Level Security)가 활성화되어 있는지 확인 (`auth.uid() = user_id` 조건 필수)
+
+### 4.1 공식 계정 만들기
+sofar가 만드는 플레이리스트는 핸들이 `sofar`인 공식 계정이 가집니다. 계정이 없으면 관리자의 '새 플레이리스트'와 외부 큐레이션 피드 저장이 실패합니다. 새 환경마다 한 번 만듭니다. `docs/supabase_profile_handles.sql`을 먼저 실행해 두어야 합니다.
+
+`--apply`를 빼면 무엇을 할지만 보여 줍니다. 여러 번 실행해도 하나만 만듭니다.
+
+```bash
+SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… node apps/api/scripts/official-playlists.mjs account --apply
+```
+
+비밀번호가 없는, 로그인하지 않는 계정이며 `app_metadata.managed = true`로 표시됩니다. 관리자 화면에서 삭제하거나 핸들을 초기화할 수 없습니다.
+
+### 4.2 예전 sofar 플레이리스트 옮기기 (2026-12-22 이전 환경만)
+`curated_playlists`에 있던 sofar 플레이리스트를 공식 계정의 공유 플레이리스트로 옮깁니다. 앱에서 사라지는 시간이 없도록 배포 앞뒤로 나눠 실행합니다. 바꾸기 전에 원래 행을 `BACKUP_DIR`에 저장합니다.
+
+1. 배포 전: `official-playlists.mjs account --apply` → `official-playlists.mjs copy --apply` (비공개로 복사하므로 앱에 보이는 것은 그대로)
+2. API와 웹·관리자를 배포합니다.
+3. 배포 직후: `official-playlists.mjs switch --apply` (노출 중이던 것을 공개하고 옛 행을 내림. 노출 기간이 있던 것은 검토 대기에 남김)
+4. 며칠 써 본 뒤 필요하면 `docs/supabase_unify_sofar_playlists.sql`로 쓰지 않는 표와 열을 정리합니다.
 
 ---
 

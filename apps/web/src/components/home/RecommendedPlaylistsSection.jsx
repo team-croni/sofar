@@ -10,12 +10,11 @@ import PlaylistCard from '../playlist/PlaylistCard';
 import SharedPlaylistCard from './SharedPlaylistCard';
 import { useShelfImpression } from './ForYouSection';
 
-// 추천: 사용자들이 공유한 플레이리스트와 sofar 플레이리스트 중 추천용(추천 분류·추천 탭에도 노출·외부 피드)을 취향순으로 (서버 추천 목록 'listeners')
-// 장르·테마: sofar가 만든 플레이리스트. 예전 '상황' 분류는 테마로 합쳤다
+// 추천: 공유 플레이리스트(리스너·운영 계정·sofar 모두)를 취향순으로 (서버 추천 목록 'listeners')
+// 장르: 서버가 음원 차트로 자동으로 만드는 장르별 인기곡 목록
 const TABS = [
   { id: 'listeners', label: '추천' },
   { id: 'genre', label: '장르' },
-  { id: 'theme', label: '테마' },
 ];
 
 const LISTENER_SHELF_ID = 'listeners';
@@ -38,7 +37,7 @@ function ListenerSkeleton() {
 
 export default function RecommendedPlaylistsSection() {
   const {
-    categoryPlaylists,
+    genrePlaylists,
     playTrack,
     addToQueue,
     showToast,
@@ -50,15 +49,6 @@ export default function RecommendedPlaylistsSection() {
   const [activeTab, setActiveTab] = useState(null);
   const [hiddenIds, setHiddenIds] = useState(() => new Set());
   const gridRef = useRef(null);
-
-  const playlists = useMemo(() => (categoryPlaylists || []).map((playlist) => ({
-    ...playlist,
-    // 'recommend'(추천 전용)는 장르·테마 탭에 넣지 않는다. 추천 탭은 서버 추천 목록이 채운다
-    category: playlist.category === 'genre' || playlist.category === 'recommend'
-      ? playlist.category
-      : 'theme',
-    playlistSource: 'category',
-  })), [categoryPlaylists]);
 
   const listenerItems = useMemo(() => {
     const shelf = shelves.find((s) => s.id === LISTENER_SHELF_ID);
@@ -77,7 +67,7 @@ export default function RecommendedPlaylistsSection() {
   // 로딩 중에는 추천 탭을 그대로 두고, 받았는데 비어 있으면 탭을 숨긴다
   const tabs = TABS.filter((tab) => {
     if (tab.id === 'listeners') return isLoading || listenerItems.length > 0;
-    return playlists.some((playlist) => playlist.category === tab.id);
+    return genrePlaylists.length > 0;
   });
   // 추천 목록이 12개 미만이면 기본 활성 탭을 장르 탭으로 둔다
   const defaultTab = !isLoading
@@ -101,8 +91,6 @@ export default function RecommendedPlaylistsSection() {
   );
 
   if (tabs.length === 0) return null;
-
-  const filteredPlaylists = playlists.filter((playlist) => playlist.category === currentTab);
 
   const handleSelectPlaylist = (playlist) => {
     openSharedPlaylistInSidebar?.(playlist);
@@ -132,7 +120,6 @@ export default function RecommendedPlaylistsSection() {
   // ── 추천 탭: 추천 노출·클릭 기록과 '관심 없음'을 함께 쓴다 ──
   const toPlaylistObject = (item) => ({
     ...item.playlist,
-    recommendKind: item.playlistKind,
     openSource: 'recommend',
   });
 
@@ -245,9 +232,9 @@ export default function RecommendedPlaylistsSection() {
         </div>
       </div>
       <div ref={gridRef} key={currentTab} className="playlist-folder-grid" role="tabpanel">
-        {isListenerTab ? renderListenerTab() : filteredPlaylists.map((playlist) => (
+        {isListenerTab ? renderListenerTab() : genrePlaylists.map((playlist) => (
           <SharedPlaylistCard
-            key={`${playlist.playlistSource}-${playlist.id}`}
+            key={playlist.id}
             playlist={playlist}
             isActive={isActive(playlist)}
             onSelectPlaylist={handleSelectPlaylist}

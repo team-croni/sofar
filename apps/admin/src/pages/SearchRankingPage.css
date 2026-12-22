@@ -60,7 +60,7 @@
   gap: 1rem;
 }
 
-/* Top Tabs (Outside Card, Matching CurationsPage) */
+/* Top Tabs (Outside Card, Matching PlaylistsPage) */
 .sr-tabs-bar {
   display: flex;
   align-items: center;
@@ -140,7 +140,7 @@
   flex-shrink: 0;
 }
 
-/* ── Standalone Table Card (Matching CurationsPage .admin-table-card 규격) ── */
+/* ── Standalone Table Card (Matching PlaylistsPage .admin-table-card 규격) ── */
 .sr-table-card {
   border: 1px solid var(--border-cozy);
   border-radius: 16px;

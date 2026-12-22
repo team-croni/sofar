@@ -1,7 +1,7 @@
-# [개발 문서] 'sofar' 시스템 설계 및 개발 기술 가이드 (v2.3)
+# [개발 문서] 'sofar' 시스템 설계 및 개발 기술 가이드 (v2.4)
 
-**마지막 수정일:** 2026-12-01  
-**버전:** v2.3 (외부 큐레이션 피드 스키마·`integrations/curation-feed` 모듈, 공통 `SectionCard` 추가)
+**마지막 수정일:** 2026-12-22  
+**버전:** v2.4 (sofar 플레이리스트를 `playlists`로 통합, `curated_playlists`는 외부 피드 장부로만 사용)
 
 본 문서는 `sofar` 프로젝트의 아키텍처, 데이터베이스 스키마, 모노레포 구조, 핵심 음악 연동 로직 및 상태 관리 엔진을 구체적으로 기술합니다.
 
@@ -85,6 +85,14 @@ ON public.playlists FOR ALL
 USING (auth.uid() = user_id);
 ```
 
+#### sofar 공식 계정
+sofar가 만든 플레이리스트도 리스너의 것과 똑같이 `playlists` · `tracks`에 저장합니다. 소유자는 핸들이 `sofar`인 공식 계정입니다. 그래서 좋아요·조회·공유 링크·채널(`/@sofar`)·추천이 따로 만들 것 없이 똑같이 동작합니다.
+
+- 계정은 핸들로 찾습니다(`apps/api/src/playlists/official-account.ts`). `sofar`로 시작하는 핸들은 예약어라 일반 사용자가 가질 수 없으므로, 화면에서도 `authorHandle === 'sofar'`이면 공식으로 봅니다.
+- auth 사용자의 `app_metadata.managed = true`로 운영 계정 표시를 합니다. 비밀번호가 없는, 로그인하지 않는 계정입니다.
+- 만드는 방법: [`docs/production-deployment-guide.md`](docs/production-deployment-guide.md) 4.1절
+- 노출은 `is_public` 하나로 정합니다. 분류(테마·추천)나 추천 탭 노출 여부를 따로 두지 않습니다.
+
 ### 2.3. 트랙 테이블 (`tracks`)
 ```sql
 CREATE TABLE public.tracks (
@@ -124,37 +132,13 @@ USING (
 );
 ```
 
-### 2.4. 공식 큐레이션 플레이리스트 테이블 (`curated_playlists`)
-```sql
-CREATE TABLE public.curated_playlists (
-    id TEXT PRIMARY KEY,
-    category TEXT NOT NULL CHECK (category IN ('genre', 'theme')),
-    category_label TEXT NOT NULL,
-    title TEXT NOT NULL,
-    subtitle TEXT,
-    cover TEXT,
-    tag TEXT,
-    author TEXT DEFAULT 'sofar' NOT NULL,
-    tracks JSONB DEFAULT '[]'::jsonb NOT NULL,
-    is_active BOOLEAN DEFAULT true NOT NULL,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
-);
+### 2.4. 외부 큐레이션 피드 테이블
+전체 스키마는 [`docs/supabase_curated_playlists.sql`](docs/supabase_curated_playlists.sql)과 [`docs/supabase_curation_feed.sql`](docs/supabase_curation_feed.sql)에 있습니다 (뒤 파일은 블록 1·2·3·5를 차례로 실행, 4는 정리용).
 
-ALTER TABLE public.curated_playlists ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY "누구나 큐레이션 읽기 가능"
-ON public.curated_playlists FOR SELECT
-USING (is_active = true);
-```
-
-#### 외부 큐레이션 피드 열과 테이블
-전체 스키마는 [`docs/supabase_curation_feed.sql`](docs/supabase_curation_feed.sql)에 있습니다 (블록 1·2·3·5를 차례로 실행, 4는 정리용).
-
-- **`curated_playlists` 추가 열**: `source`(`admin` · `curation_feed`), `external_id`(피드 플레이리스트 id, 유니크), `external_revision`(곡 목록 지문), `external_meta`(피드가 보낸 제목·표지, 매칭에서 빠진 곡, 들어온 경로 `origin`, 컨셉 이름, 추천 제목 `titleSuggestions`).
-- **`curation_feed_settings`** (단일 행): 받기 규칙(피드 받기, 받자마자 게시, 확인된 곡만, 곡 수·최소 곡 수·아티스트당 최대), 자동 발행(켜기, 하루 편 수, 후보 밖 조합 섞기), 자동 발행 후보 목록.
+- **`curated_playlists`** (`source = 'curation_feed'` 행만 사용): 피드로 받은 플레이리스트의 **장부**입니다. 플레이리스트와 곡은 받는 즉시 공식 계정의 `playlists` · `tracks`가 되고, 여기에는 `external_id`(피드 플레이리스트 id, 유니크), `external_revision`(곡 목록 지문), `external_meta`(만든 플레이리스트 `playlistId`, 피드가 보낸 제목·표지, 매칭에서 빠진 곡, 들어온 경로 `origin`, 컨셉 이름, 추천 제목 `titleSuggestions`)만 남깁니다. `tracks`는 빈 배열, `is_active`는 `false`입니다. 예전에 sofar 플레이리스트를 담던 표라 이름과 쓰지 않는 열이 남아 있습니다 (정리: [`docs/supabase_unify_sofar_playlists.sql`](docs/supabase_unify_sofar_playlists.sql)).
+- **`curation_feed_settings`** (단일 행): 받기 규칙(피드 받기, 받자마자 공개, 확인된 곡만, 곡 수·최소 곡 수·아티스트당 최대), 자동 발행(켜기, 하루 편 수, 후보 밖 조합 섞기), 자동 발행 후보 목록.
 - **`curation_feed_catalog`** (단일 행): 피드가 보낸 태그 목록과 태그·조합별로 지금 만들 수 있는지 여부. 관리자 태그 선택지로 쓴다.
-- **`curation_feed_requests`**: 관리자 "만들기" 요청. `pending` → `claimed`(피드가 가져감) → `done`(만든 `curated_playlists.id`) / `failed`(이유).
+- **`curation_feed_requests`**: 관리자 "만들기" 요청. `pending` → `claimed`(피드가 가져감) → `done`(만든 `playlists.id`) / `failed`(이유).
 - **RLS**: 모두 켜 두고 정책 없음 (API 서버 service role만 접근).
 
 ### 2.5. 감상 기록 테이블 (`play_events`) · 추천 이벤트 테이블 (`recommendation_events`)
@@ -205,7 +189,7 @@ sofar/
 
 ### 4.2. 비파괴적 재생 컨텍스트 & 대기열 분리 (`AudioContext.jsx`)
 - **Queue (우선 대기열)**: 사용자가 `+` 또는 `대기열 추가`로 명시적 등록한 곡 목록.
-- **Playback Context (재생 맥락)**: 차트, 큐레이션, 앨범 등 현재 재생 중인 배경 목록.
+- **Playback Context (재생 맥락)**: 차트, 플레이리스트, 앨범 등 현재 재생 중인 배경 목록.
 - **연속 재생 우선순위**: `Queue` 소비 ➔ 비어있을 시 `Playback Context` 다음 곡 ➔ `User Playlist` 순환.
 
 ### 4.3. LRC 싱크 가사 파서 & 오프셋 보정 루프 (`lrcParser.js`, `LyricsViewer.jsx`)
@@ -220,9 +204,17 @@ sofar/
 ### 4.5. 외부 큐레이션 피드 (`apps/api/src/integrations/curation-feed/`)
 - **인증**: `CurationFeedGuard`가 API 키(sha256 비교), 타임스탬프(±300초), HMAC 서명을 검사합니다. 관리자 API는 기존 `AdminGuard`.
 - **피드용 엔드포인트** (`/api/integrations/curation-feed`): `GET /config`(설정), `GET /requests`(만들기 요청 가져가기), `POST /requests/:id/fail`, `POST /catalog`(태그 목록), `POST /playlists`(플레이리스트 받기 → 바로 `202`).
-- **관리자 엔드포인트** (`/api/admin/curation-feed`): 설정 조회·저장(태그 목록과 처리 상태 포함), 만들기 요청 생성·조회, 제목 정해 게시(`playlists/:id/publish`), 일괄 게시·삭제(`playlists/:action`).
+- **관리자 엔드포인트** (`/api/admin/curation-feed`): 설정 조회·저장(태그 목록과 처리 상태 포함), 만들기 요청 생성·조회, 일괄 공개·삭제(`playlists/publish` · `playlists/remove`). 제목을 정해 공개하는 것은 일반 플레이리스트 수정(`PATCH /api/admin/user-playlists/:id`)을 씁니다.
+- **저장**: 새 플레이리스트는 공식 계정의 비공개 플레이리스트로 만들고(설정에서 "받자마자 공개"를 켜면 공개), 장부(2.4절)에 무엇을 받았는지 남깁니다. 다시 받으면 곡을 바꾸되, 관리자가 고친 제목·표지와 공개 여부는 그대로 둡니다.
 - **뒤에서 처리**: 받은 묶음은 한 번에 하나씩 처리합니다(같은 `Idempotency-Key`는 다시 넣지 않음). 새 플레이리스트는 한 번에 8개까지만 만들고 나머지는 미룹니다. 요청으로 만든 편은 결과를 요청 상태에 남깁니다.
 - **원곡 매칭** (`ChartService.matchOriginalTrack`): 저장된 매칭 → 검색어 → 대체 표기 순으로 찾고, 재생시간이 15초 넘게 다르면 받지 않습니다. 키 없는 YouTube 검색은 피드용으로 1.5초 간격·하나씩 보내고, 0건이면 확인 검색 후 기다렸다 다시 하며, 끝까지 막히면 5분 쉬고 `SearchUnavailableError`를 던져 그 플레이리스트를 미룹니다.
+
+### 4.6. 플레이리스트 관리 API (`apps/api/src/admin/`, `apps/api/src/playlists/`)
+- `GET /api/admin/user-playlists`: 공개된 공유 플레이리스트 전부와 운영 계정의 비공개 플레이리스트. 만든 사람(`owner_official` · `owner_managed` · 핸들)과 외부 피드 정보(`feed`)를 붙입니다. 리스너의 비공개 플레이리스트는 내려보내지 않습니다.
+- `POST` · `GET/PATCH/DELETE /api/admin/user-playlists/:id`: 새로 만들면 공식 계정의 플레이리스트가 됩니다. 수록곡은 운영 계정 것만 바꿀 수 있고, 유튜브 영상이 없는 곡은 저장하지 않습니다.
+- `POST /api/admin/user-playlists/:id/rematch-videos/{preview,apply}`: 운영 계정 플레이리스트의 곡 정보·영상 다시 매칭.
+- `GET /api/admin/genre-playlists`: 음원 차트로 만드는 장르별 인기곡 목록(보기 전용).
+- 저장은 `playlist-store.ts`가 맡습니다. 곡 목록을 바꿀 때 남는 곡의 행은 유지해 가사·싱크 보정이 사라지지 않습니다.
 
 ---
 

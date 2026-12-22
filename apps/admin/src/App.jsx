@@ -1,6 +1,6 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useSearchParams } from 'react-router-dom';
 import DashboardPage from './pages/DashboardPage';
-import CurationsPage from './pages/CurationsPage';
+import PlaylistsPage from './pages/PlaylistsPage';
 import SearchRankingPage from './pages/SearchRankingPage';
 import UsersPage from './pages/UsersPage';
 import RecommendationPage from './pages/RecommendationPage';
@@ -10,6 +10,13 @@ import { AdminProvider } from './context/AdminContext';
 import { ToastProvider } from './context/ToastContext';
 import AdminToastContainer from './components/AdminToastContainer';
 
+/** 예전 큐레이션 관리 주소(/curations?category=…)로 들어오면 새 화면으로 보낸다 */
+function LegacyCurationsRedirect() {
+  const [searchParams] = useSearchParams();
+  const tab = { review: 'review', feed: 'review', genre: 'genre' }[searchParams.get('category')] || 'shared';
+  return <Navigate to={`/playlists?tab=${tab}`} replace />;
+}
+
 export default function App() {
   return (
     <ToastProvider>
@@ -17,7 +24,8 @@ export default function App() {
         <AdminToastContainer />
         <Routes>
           <Route path="/" element={<DashboardPage />} />
-          <Route path="/curations" element={<CurationsPage />} />
+          <Route path="/playlists" element={<PlaylistsPage />} />
+          <Route path="/curations" element={<LegacyCurationsRedirect />} />
           <Route path="/search-ranking" element={<SearchRankingPage />} />
           <Route path="/users" element={<UsersPage />} />
           <Route path="/recommendation" element={<RecommendationPage />} />

@@ -182,33 +182,25 @@ async function fetchPublicPlaylists() {
   return [];
 }
 
-// 섹션 3: 테마별/카테고리별/장르별 큐레이션 플레이리스트 (NestJS 백엔드 수집)
-async function fetchCategoryPlaylists() {
+// 섹션 3: 장르별 인기곡 목록 (서버가 음원 차트로 자동 생성)
+async function fetchGenrePlaylists() {
   const backendUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001';
   return fetchJsonWithRetry(`${backendUrl}/api/chart/categories`, {}, 15000, 1);
-}
-
-// 섹션 4: 비상업 단계의 한국 테마 후보 큐레이션 (NestJS 백엔드 수집)
-async function fetchYoutubeCuratedPlaylists() {
-  const backendUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-  return fetchJsonWithRetry(`${backendUrl}/api/chart/theme-candidates`, {}, 15000, 1);
 }
 
 /**
  * 서버가 일시적으로 곡이 빈 플레이리스트를 내려줘도(벅스 스크래핑 실패 등)
  * 이전에 받아둔 곡 목록을 유지하고, 끝내 곡이 없는 플레이리스트는 노출하지 않는다.
  */
-function mergeCategoryPlaylists(fresh, cached) {
+function mergeGenrePlaylists(fresh, cached) {
   const cachedById = new Map(
     (cached || [])
       .filter((p) => p?.tracks?.length > 0)
       .map((p) => [String(p.id), p]),
   );
-  // 같은 플레이리스트가 두 응답(장르 차트·관리자 큐레이션)에 함께 오면 한 번만 쓴다
-  const seen = new Set();
   const merged = (fresh || [])
     .map((p) => (p?.tracks?.length > 0 ? p : cachedById.get(String(p?.id))))
-    .filter((p) => p && !seen.has(String(p.id)) && seen.add(String(p.id)));
+    .filter(Boolean);
   if (merged.length > 0) return merged;
   return Array.from(cachedById.values());
 }
@@ -271,31 +263,27 @@ function setPersistentCache(key, data) {
 }
 
 export function useHomeFeed() {
-  // 1) 뜨고 있는 음악 + 공개 공유 플레이리스트 + 장르/알고리즘 큐레이션
+  // 1) 뜨고 있는 음악 + 공개 공유 플레이리스트 + 장르별 인기곡 목록
   const topFeedQuery = useQuery({
     queryKey: ['home-top-feed'],
     initialData: () => getPersistentCache(HOME_TOP_CACHE_KEY),
     initialDataUpdatedAt: () => getPersistentCacheTime(HOME_TOP_CACHE_KEY),
     queryFn: async () => {
-      const [hotChartData, publicPls, catPlaylists, ytPlaylists] = await Promise.all([
+      const [hotChartData, publicPls, freshGenres] = await Promise.all([
         fetchHotChart(),
         fetchPublicPlaylists(),
-        fetchCategoryPlaylists(),
-        fetchYoutubeCuratedPlaylists(),
+        fetchGenrePlaylists(),
       ]);
 
       const cachedFeed = getPersistentCache(HOME_TOP_CACHE_KEY);
-      const mergedCategories = mergeCategoryPlaylists(
-        [...(catPlaylists || []), ...(ytPlaylists || [])],
-        cachedFeed?.categoryPlaylists,
-      );
+      const genrePlaylists = mergeGenrePlaylists(freshGenres, cachedFeed?.genrePlaylists);
 
       // 서버에서 정상적으로 데이터를 가져온 경우
       if (hotChartData && hotChartData.length > 0) {
         const result = {
           topTracks: hotChartData,
           sharedPlaylists: publicPls || [],
-          categoryPlaylists: mergedCategories,
+          genrePlaylists,
         };
         setPersistentCache(HOME_TOP_CACHE_KEY, result);
         return result;
@@ -307,14 +295,14 @@ export function useHomeFeed() {
         return {
           ...cached,
           sharedPlaylists: publicPls?.length > 0 ? publicPls : cached.sharedPlaylists,
-          categoryPlaylists: mergedCategories.length > 0 ? mergedCategories : cached.categoryPlaylists,
+          genrePlaylists,
         };
       }
 
       return {
         topTracks: hotChartData || [],
         sharedPlaylists: publicPls || [],
-        categoryPlaylists: mergedCategories,
+        genrePlaylists,
       };
     },
     staleTime: 1000 * 60 * 5, // 5분 동안 캐시된 피드 즉시 재사용
@@ -358,7 +346,7 @@ export function useHomeFeed() {
     topTracks: topFeedQuery.data?.topTracks || [],
     statTracks: popularFeedQuery.data || [],
     sharedPlaylists: topFeedQuery.data?.sharedPlaylists || [],
-    categoryPlaylists: topFeedQuery.data?.categoryPlaylists || [],
+    genrePlaylists: topFeedQuery.data?.genrePlaylists || [],
     isLoading: (!topFeedQuery.data && topFeedQuery.isLoading) || (!popularFeedQuery.data && popularFeedQuery.isLoading),
   };
 }

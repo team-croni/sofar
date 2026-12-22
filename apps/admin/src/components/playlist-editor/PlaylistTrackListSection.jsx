@@ -75,7 +75,7 @@ function ImportMenu() {
 export default function PlaylistTrackListSection() {
   const {
     formData,
-    isSystem,
+    tracksLocked,
     isDragOverDropZone,
     setIsDragOverDropZone,
     setDropTargetIndex,
@@ -88,6 +88,7 @@ export default function PlaylistTrackListSection() {
     <section
       className={`ple-panel ple-tracks ${isDragOverDropZone ? 'drag-over-active' : ''}`}
       onDragOver={(e) => {
+        if (tracksLocked) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = draggingTrackIndex !== null ? 'move' : 'copy';
         if (!isDragOverDropZone) setIsDragOverDropZone(true);
@@ -99,7 +100,7 @@ export default function PlaylistTrackListSection() {
           setDropTargetIndex(null);
         }
       }}
-      onDrop={(e) => handleDropTrack(e)}
+      onDrop={tracksLocked ? undefined : (e) => handleDropTrack(e)}
     >
       <div className="ple-panel-head">
         <div className="ple-panel-title">
@@ -108,10 +109,10 @@ export default function PlaylistTrackListSection() {
             {formData.tracks.length}곡{duration && ` · ${duration}`}
           </span>
         </div>
-        {!isSystem && <ImportMenu />}
+        {!tracksLocked && <ImportMenu />}
       </div>
 
-      {!isSystem && (
+      {!tracksLocked && (
         <div className="ple-tracks-search">
           <TrackSearchBar />
         </div>
@@ -122,7 +123,9 @@ export default function PlaylistTrackListSection() {
           <div className="ple-empty">
             <Music size={28} />
             <p>아직 수록곡이 없습니다.</p>
-            <span className="ple-muted">위에서 곡을 검색하거나, &lsquo;곡 가져오기&rsquo;로 가수·링크·텍스트에서 한 번에 넣어 보세요.</span>
+            {!tracksLocked && (
+              <span className="ple-muted">위에서 곡을 검색하거나, &lsquo;곡 가져오기&rsquo;로 가수·링크·텍스트에서 한 번에 넣어 보세요.</span>
+            )}
           </div>
         ) : (
           <div className="editor-tracks-container">

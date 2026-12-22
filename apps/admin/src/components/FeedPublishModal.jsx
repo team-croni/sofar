@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, ListMusic, Loader2, Sparkles } from 'lucide-react';
+import { coverImageSrc } from '@sofar/ui';
 import { Button, Input, Modal } from './ui';
 import './FeedPublishModal.css';
 
 const ORIGIN_LABELS = { request: '바로 만들기', auto: '자동 발행', category: '카테고리' };
 
 /**
- * 외부 피드 플레이리스트를 게시하는 창: 제목을 정하고(추천 제목에서 고르거나 직접 입력) 게시한다.
+ * 외부 피드로 받은 플레이리스트를 공개하는 창: 제목을 정하고(추천 제목에서 고르거나 직접 입력) 공개한다.
  * onPublish(title)는 성공하면 true를 돌려준다.
  */
 export default function FeedPublishModal({ playlist, onClose, onPublish }) {
-  const meta = playlist?.external_meta || {};
-  const suggestions = Array.isArray(meta.titleSuggestions) ? meta.titleSuggestions : [];
+  const feed = playlist?.feed || {};
+  const suggestions = Array.isArray(feed.titleSuggestions) ? feed.titleSuggestions : [];
   const tracks = Array.isArray(playlist?.tracks) ? playlist.tracks : [];
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
@@ -38,7 +39,7 @@ export default function FeedPublishModal({ playlist, onClose, onPublish }) {
       isOpen={Boolean(playlist)}
       onClose={onClose}
       size="md"
-      title="제목 정하고 게시"
+      title="제목 정하고 공개"
       footer={
         <div className="fpm-footer">
           <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
@@ -51,7 +52,7 @@ export default function FeedPublishModal({ playlist, onClose, onPublish }) {
             disabled={busy || !trimmed || trimmed.length > 100}
             leadingIcon={busy ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
           >
-            게시
+            공개
           </Button>
         </div>
       }
@@ -60,7 +61,7 @@ export default function FeedPublishModal({ playlist, onClose, onPublish }) {
         <div className="fpm-body">
           <div className="fpm-hero">
             {playlist.cover ? (
-              <img src={playlist.cover} alt="" className="fpm-cover" />
+              <img src={coverImageSrc(playlist.cover)} alt="" className="fpm-cover" />
             ) : (
               <div className="fpm-cover">
                 <ListMusic size={20} />
@@ -68,7 +69,7 @@ export default function FeedPublishModal({ playlist, onClose, onPublish }) {
             )}
             <div className="fpm-hero-text">
               <span className="fpm-eyebrow">
-                {[ORIGIN_LABELS[meta.origin], meta.concept].filter(Boolean).join(' · ') || '외부 피드'}
+                {[ORIGIN_LABELS[feed.origin], feed.concept].filter(Boolean).join(' · ') || '외부 피드'}
               </span>
               <span className="fpm-tracks">
                 {tracks.length}곡 ·{' '}

@@ -15,7 +15,7 @@ import AutoMosaicCover from './AutoMosaicCover';
 
 /** '커버' 탭: 큰 미리보기 + 고르기(추천·검색·링크) */
 export default function PlaylistCoverPanel() {
-  const { formData, isUserType, handleChange } = usePlaylistEditor();
+  const { formData, handleChange } = usePlaylistEditor();
   // formData.cover에는 이미지 주소 끝에 문구 · 필터 설정(#sofar-label=… · #sofar-filter=…)이 붙어 있을 수 있다
   const { src: coverSrc, label: coverLabel, filter: coverFilter } = parseCoverUrl(formData.cover || '');
 

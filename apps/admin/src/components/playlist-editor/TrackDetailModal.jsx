@@ -17,6 +17,8 @@ export default function TrackDetailModal(props) {
     setSelectedTrackDetail: ctxSetSelectedTrackDetail,
     handleTrackChange: ctxHandleTrackChange,
     handleRemoveTrack: ctxHandleRemoveTrack,
+    // 리스너의 플레이리스트와 장르 차트는 곡 정보를 보기만 한다
+    tracksLocked = false,
   } = contextValues;
 
   // Use props if provided, otherwise fallback to context
@@ -58,7 +60,8 @@ export default function TrackDetailModal(props) {
     }
   };
 
-  const showDelete = Boolean(props.onDelete || (!isControlled && ctxHandleRemoveTrack));
+  const isReadOnly = isControlled ? !props.onTrackChange : tracksLocked;
+  const showDelete = Boolean(props.onDelete || (!isControlled && ctxHandleRemoveTrack && !tracksLocked));
 
   if (!isOpen || !track) return null;
 
@@ -82,7 +85,7 @@ export default function TrackDetailModal(props) {
           ) : (
             <div className="autocomplete-empty">
               <Music size={40} className="empty-state-icon" />
-              <span>YouTube ID 미지정 (첫 재생 시 자동 매칭)</span>
+              <span>연결된 유튜브 영상이 없습니다</span>
             </div>
           )}
         </div>
@@ -95,7 +98,7 @@ export default function TrackDetailModal(props) {
               type="text"
               className="sofar-input-field"
               value={track.custom_title || track.title || ''}
-              readOnly={!props.onTrackChange && isControlled}
+              readOnly={isReadOnly}
               onChange={(e) => handleChange('custom_title', e.target.value)}
             />
           </div>
@@ -106,7 +109,7 @@ export default function TrackDetailModal(props) {
               type="text"
               className="sofar-input-field"
               value={track.custom_artist || track.artist || ''}
-              readOnly={!props.onTrackChange && isControlled}
+              readOnly={isReadOnly}
               onChange={(e) => handleChange('custom_artist', e.target.value)}
             />
           </div>
@@ -119,7 +122,7 @@ export default function TrackDetailModal(props) {
                 className="sofar-input-field"
                 placeholder="비디오 ID (예: dQw4w9WgXcQ)"
                 value={track.youtube_video_id || ''}
-                readOnly={!props.onTrackChange && isControlled}
+                readOnly={isReadOnly}
                 onChange={(e) => handleChange('youtube_video_id', e.target.value)}
               />
               {track.youtube_video_id && (

@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS public.play_events (
   seek_count    SMALLINT NOT NULL DEFAULT 0,
 
   -- 어디서 재생했는지 (추천 성과 측정의 핵심)
-  source_type   TEXT,   -- my | shared | curated | chart | queue | recommend | search | unknown
+  source_type   TEXT,   -- my | shared | curated(장르별 인기곡 목록) | chart | queue | recommend | search | unknown
   source_id     TEXT,   -- 플레이리스트 ID 등
   rec_algo      TEXT,   -- 추천에서 재생했다면 알고리즘 버전 (예: hybrid-v1)
   rec_request_id TEXT,  -- 추천 응답 ID (노출 → 클릭 → 감상 연결)
@@ -77,7 +77,7 @@ CREATE TABLE IF NOT EXISTS public.recommendation_events (
   request_id    TEXT NOT NULL,
   algo          TEXT NOT NULL,
   event         TEXT NOT NULL CHECK (event IN ('impression', 'click', 'play')),
-  item_type     TEXT NOT NULL,   -- track | curated | shared
+  item_type     TEXT NOT NULL,   -- track | curated(장르별 인기곡 목록) | shared
   item_id       TEXT NOT NULL,   -- track_key 또는 플레이리스트 ID
   position      SMALLINT,
   reason        TEXT

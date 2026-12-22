@@ -5,7 +5,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useAudio } from '../../contexts/AudioContext';
 import {
   fetchPlaylistSignals,
-  isListenerPlaylistId,
+  isSharedPlaylistId,
   recordPlaylistView,
   setPlaylistLike,
 } from '../../utils/playlistSignals';
@@ -35,7 +35,7 @@ export default function PlaylistSignalsBar({ playlist }) {
 
   // 열 때마다(같은 날 같은 사람은 서버에서 한 번만) 조회 기록
   useEffect(() => {
-    if (!isListenerPlaylistId(playlist.id)) return;
+    if (!isSharedPlaylistId(playlist.id)) return;
     recordPlaylistView(playlist.id, playlist.openSource || 'unknown');
   }, [playlist.id, playlist._openedAt, playlist.openSource]);
 

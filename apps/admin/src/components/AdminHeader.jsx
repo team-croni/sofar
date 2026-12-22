@@ -5,13 +5,13 @@ import { Button } from '@sofar/ui';
 import { useAdmin } from '../context/AdminContext';
 import './AdminLayout.css';
 
-export default function AdminHeader({ breadcrumbs, pageTitle = '큐레이션 관리', children }) {
+export default function AdminHeader({ breadcrumbs, pageTitle = '플레이리스트 관리', children }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { isRightSidebarOpen, toggleRightSidebar } = useAdmin();
 
   const isDashboardPage = location.pathname === '/';
-  const isCurationsPage = location.pathname === '/curations';
+  const isPlaylistsPage = location.pathname === '/playlists';
   const isEditorPage = location.pathname.startsWith('/playlist/');
 
   // Breadcrumb items resolution
@@ -20,17 +20,17 @@ export default function AdminHeader({ breadcrumbs, pageTitle = '큐레이션 관
     items = breadcrumbs;
   } else if (isDashboardPage) {
     items = [{ label: '대시보드' }];
-  } else if (isCurationsPage) {
+  } else if (isPlaylistsPage) {
     items = [
       { label: '대시보드', path: '/' },
-      { label: '큐레이션 관리', path: '/curations?category=all' },
-      { label: pageTitle || '전체 큐레이션' },
+      { label: '플레이리스트 관리', path: '/playlists' },
+      { label: pageTitle || '공유 플레이리스트' },
     ];
   } else if (isEditorPage) {
     items = [
       { label: '대시보드', path: '/' },
-      { label: '큐레이션 관리', path: '/curations?category=all' },
-      { label: pageTitle || '큐레이션 생성' },
+      { label: '플레이리스트 관리', path: '/playlists' },
+      { label: pageTitle || '새 플레이리스트' },
     ];
   } else {
     items = [

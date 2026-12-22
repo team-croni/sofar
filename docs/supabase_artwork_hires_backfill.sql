@@ -3,6 +3,7 @@
 -- 같은 주소에서 크기 부분만 600x600으로 바꾸면 고화질 이미지가 나옵니다. (이후 새로 들어오는 곡은 API에서 600x600으로 저장)
 -- 대상: curated_playlists.tracks(JSONB) 안의 artwork, 그리고 cover.
 -- 여러 번 실행해도 결과는 같습니다.
+-- (2026-12-22: 곡이 tracks 표로 옮겨 가면서 더 실행할 필요가 없습니다. tracks에는 앨범아트를 저장하지 않습니다.)
 
 -- 1) 미리보기: 바뀔 플레이리스트 수
 SELECT count(*) AS playlists_to_fix

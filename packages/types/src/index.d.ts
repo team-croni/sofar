@@ -22,8 +22,6 @@ export interface Playlist {
   title: string;
   description?: string;
   cover?: string;
-  category?: 'theme' | 'genre' | 'situation';
-  categoryLabel?: string;
   is_public?: boolean;
   track_count?: number;
   tracks?: Track[];
@@ -45,14 +43,16 @@ export interface ChartTrack {
   sofarPlayCount?: number;
   changeType?: 'up' | 'down' | 'same' | 'new';
   changeVal?: number | null;
-  source: 'bugs-live-crawler' | 'lastfm-discovery' | 'local-curation';
+  source: 'bugs-live-crawler';
   genre?: string;
   releaseYear?: number;
 }
 
-export interface CategoryPlaylist {
+/** 음원 차트로 자동으로 만드는 장르별 인기곡 목록 (GET /api/chart/categories) */
+export interface GenrePlaylist {
+  /** 'cat-'으로 시작한다 */
   id: string;
-  category: 'genre' | 'theme' | 'situation';
+  category: 'genre';
   categoryLabel: string;
   title: string;
   subtitle: string;

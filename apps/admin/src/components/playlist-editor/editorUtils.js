@@ -14,20 +14,11 @@ export function totalDurationLabel(tracks = []) {
   return h > 0 ? `${h}시간${m ? ` ${m}분` : ''}` : `${m}분`;
 }
 
-export const CATEGORY_LABELS = { theme: '테마', genre: '장르', recommend: '추천' };
+/** 장르별 인기곡 목록 (음원 차트로 자동으로 만들어 보기만 한다) */
+export const isGenreChart = (p) => String(p?.id || '').startsWith('cat-');
 
 /**
- * 앱 홈 플레이리스트 '추천' 탭에 보이는 sofar 플레이리스트인지.
- * 추천 분류(추천 탭에만), '추천 탭에도 노출'을 켠 장르·테마, 외부 피드로 받은 것
+ * 검토 대기: sofar·운영 계정의 플레이리스트 중 아직 공개하지 않은 것 (외부 피드로 받은 것 포함).
+ * 리스너의 비공개 플레이리스트는 서버가 내려 주지 않는다.
  */
-export const isInRecommendTab = (p) =>
-  p?.category === 'recommend' || p?.show_in_recommend === true || p?.source === 'curation_feed';
-
-/**
- * 검토 대기인 sofar 큐레이션: 아직 앱에 보이지 않는 것 (외부 피드 승인 대기, 숨겨 둔 큐레이션).
- * 실시간 차트 같은 시스템 플레이리스트는 늘 보이므로 빼고 센다.
- */
-export const isAwaitingReview = (p) => Boolean(p) && !p.is_system && !p.is_active;
-
-/** 검토 대기인 유저 플레이리스트: 운영 계정이 만들고 아직 공개하지 않은 것 */
-export const isUserAwaitingReview = (p) => Boolean(p?.owner_managed) && p.is_public === false;
+export const isAwaitingReview = (p) => Boolean(p?.owner_managed) && p.is_public === false;

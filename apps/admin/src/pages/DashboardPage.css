@@ -291,7 +291,7 @@
   border-radius: 50%;
 }
 
-.cat-dot.theme { background: #d4a373; }
+.cat-dot.managed { background: #d4a373; }
 .cat-dot.genre { background: #64b5f6; }
 .cat-dot.user { background: #ba68c8; }
 
@@ -314,7 +314,7 @@
   transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.cat-bar-fill.theme { background: linear-gradient(90deg, #d4a373, #e2b384); }
+.cat-bar-fill.managed { background: linear-gradient(90deg, #d4a373, #e2b384); }
 .cat-bar-fill.genre { background: linear-gradient(90deg, #42a5f5, #64b5f6); }
 .cat-bar-fill.user { background: linear-gradient(90deg, #ab47bc, #ba68c8); }
 
@@ -347,7 +347,7 @@
   position: relative;
 }
 
-.chart-bar-pillar.theme {
+.chart-bar-pillar.managed {
   background: linear-gradient(180deg, #d4a373, rgba(var(--primary-warm-rgb), 0.3));
 }
 

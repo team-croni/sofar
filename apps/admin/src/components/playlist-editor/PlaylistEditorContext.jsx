@@ -1,9 +1,10 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import { useNavigate, useParams, useLocation } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAdmin } from '../../context/AdminContext';
 import { useToast } from '../../context/ToastContext';
 import { normalizeTheme, hasCustomTheme } from '@sofar/ui';
+import { isGenreChart } from './editorUtils';
 import { isYoutubeVideoDrag, YOUTUBE_VIDEO_DRAG_TYPE } from '../../utils/dragUtils';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
@@ -14,19 +15,15 @@ export function PlaylistEditorProvider({ children }) {
   const queryClient = useQueryClient();
   const {
     isRightSidebarOpen,
-    fetchPlaylists,
-    fetchUserPlaylists,
+    fetchSharedPlaylists,
     fetchDashboardInsights,
   } = useAdmin();
   const { showErrorToast, showSuccessToast, showWarningToast, showInfoToast } = useToast();
   const navigate = useNavigate();
   const { id } = useParams();
-  const location = useLocation();
-  const searchParams = new URLSearchParams(location.search);
-  const isUserType = searchParams.get('type') === 'user';
-  const isReadonly = searchParams.get('readonly') === 'true';
   const isNew = !id || id === 'new';
-  const isSystem = Boolean(id && id.startsWith('cat-'));
+  // 장르별 인기곡 목록: 차트로 자동으로 만들어 보기만 한다
+  const isGenre = isGenreChart({ id });
 
   const [adminKey, setAdminKey] = useState('');
   const [isSaving, setIsSaving] = useState(false);
@@ -35,25 +32,12 @@ export function PlaylistEditorProvider({ children }) {
   // 폼 상태
   const [formData, setFormData] = useState({
     title: '',
-    subtitle: '',
-    category: 'theme',
-    category_label: 'sofar',
     cover: '',
-    tags: '',
     author: 'sofar',
-    is_active: true,
+    is_public: true,
     tracks: [],
     now_playing_theme: normalizeTheme(null),
-    // 장르·테마 플레이리스트를 앱 홈 '추천' 탭에도 보여 줄지
-    show_in_recommend: false,
-    // 계절·기념일 노출 기간 (매년 반복, MM-DD). 비우면 항상 노출
-    season_start: '',
-    season_end: '',
   });
-  // 불러온 플레이리스트에 '추천 탭에도 노출'이 켜져 있었는지 (껐을 때 저장해서 지우기 위함)
-  const [hadSavedRecommend, setHadSavedRecommend] = useState(false);
-  // 불러온 플레이리스트에 노출 기간이 있었는지 (비웠을 때 저장해서 지우기 위함)
-  const [hadSavedSeason, setHadSavedSeason] = useState(false);
   // 불러온 플레이리스트에 테마가 있었는지 (기본으로 되돌린 경우에도 저장해서 지우기 위함)
   const [hadSavedTheme, setHadSavedTheme] = useState(false);
 
@@ -73,13 +57,6 @@ export function PlaylistEditorProvider({ children }) {
   const [isLinkImportModalOpen, setIsLinkImportModalOpen] = useState(false);
   const [linkImportText, setLinkImportText] = useState('');
   const [isImportingLinks, setIsImportingLinks] = useState(false);
-
-  // 인기 차트 & 기존 플레이리스트 피커 모달 상태
-  const [isPickerModalOpen, setIsPickerModalOpen] = useState(false);
-  const [pickerTab, setPickerTab] = useState('popular'); // 'popular' | 'playlists'
-  const [selectedPlaylistId, setSelectedPlaylistId] = useState('');
-  const [selectedPlaylistTracks, setSelectedPlaylistTracks] = useState([]);
-  const [checkedPickerTracks, setCheckedPickerTracks] = useState(new Set());
 
   // 노래 상세 정보 모달 상태 { track, index }
   const [selectedTrackDetail, setSelectedTrackDetail] = useState(null);
@@ -110,17 +87,18 @@ export function PlaylistEditorProvider({ children }) {
     isLoading: isDetailLoading,
     error: detailError,
   } = useQuery({
-    queryKey: ['playlistDetail', id, isUserType, adminKey],
+    queryKey: ['playlistDetail', id, adminKey],
     queryFn: async () => {
-      const endpoint = isUserType
-        ? `${API_BASE}/api/admin/user-playlists/${id}`
-        : `${API_BASE}/api/admin/playlists/${id}`;
-      const res = await fetch(endpoint, {
-        headers: { 'x-admin-key': adminKey },
-      });
+      // 장르 목록은 하나만 주는 주소가 없어 전체에서 찾는다
+      const res = await fetch(
+        `${API_BASE}/api/admin/${isGenre ? 'genre-playlists' : `user-playlists/${id}`}`,
+        { headers: { 'x-admin-key': adminKey } },
+      );
       if (!res.ok) throw new Error('플레이리스트 정보를 가져올 수 없습니다.');
       const json = await res.json();
-      return json.data || json;
+      const detail = isGenre ? (json.data || []).find((p) => p.id === id) : json.data;
+      if (!detail) throw new Error('플레이리스트를 찾을 수 없습니다.');
+      return detail;
     },
     enabled: !isNew && !!adminKey && !!id,
     staleTime: 1000 * 60 * 5,
@@ -144,62 +122,24 @@ export function PlaylistEditorProvider({ children }) {
 
       setFormData({
         title: data.title || '',
-        subtitle: data.subtitle || '',
-        category: data.category || (isUserType ? 'user' : 'theme'),
-        category_label: data.category_label || (isUserType ? '유저 공유' : 'sofar'),
-        cover: data.cover || data.cover_url || '',
-        tags: Array.isArray(data.tags) ? data.tags.join(', ') : data.tags || data.tag || '',
-        author: data.author || (data.user_id ? `유저 (${data.user_id.substring(0, 8)})` : '공유 사용자'),
-        is_active: data.is_active !== undefined ? data.is_active : (data.is_public !== undefined ? data.is_public : true),
+        cover: data.cover || '',
+        author: data.author || 'sofar',
+        is_public: data.is_public !== false,
         tracks: normalizedTracks,
         now_playing_theme: normalizeTheme(data.now_playing_theme),
-        show_in_recommend: data.show_in_recommend === true,
-        season_start: data.season_start || '',
-        season_end: data.season_end || '',
       });
-      setHadSavedRecommend(data.show_in_recommend === true);
-      setHadSavedSeason(Boolean(data.season_start || data.season_end));
       setHadSavedTheme(Boolean(data.now_playing_theme && typeof data.now_playing_theme === 'object'));
     }
-  }, [fetchedPlaylistDetail, isUserType]);
+  }, [fetchedPlaylistDetail]);
+
+  // 리스너가 만든 플레이리스트와 장르 목록의 수록곡은 보기만 한다
+  const tracksLocked = isGenre || (!isNew && !fetchedPlaylistDetail?.owner_managed);
 
   useEffect(() => {
     if (detailError) {
       setErrorMsg(detailError.message || '플레이리스트 정보를 불러오지 못했습니다.');
     }
   }, [detailError]);
-
-  // ── TanStack Query: 인기 음원 차트 Top 50 ──
-  const { data: popularTracksData, isLoading: isPopularLoading } = useQuery({
-    queryKey: ['popularTracks'],
-    queryFn: async () => {
-      const res = await fetch(`${API_BASE}/api/chart/popular?limit=50`);
-      const json = await res.json();
-      return json && json.success && Array.isArray(json.data) ? json.data : [];
-    },
-    enabled: isPickerModalOpen && pickerTab === 'popular',
-    staleTime: 1000 * 60 * 10,
-  });
-
-  const popularTracks = popularTracksData || [];
-
-  // ── TanStack Query: 기존 큐레이션 플레이리스트 목록 ──
-  const { data: existingPlaylistsData } = useQuery({
-    queryKey: ['adminPlaylists', adminKey],
-    queryFn: async () => {
-      const res = await fetch(`${API_BASE}/api/admin/playlists`, {
-        headers: { 'x-admin-key': adminKey || '' },
-      });
-      if (!res.ok) return [];
-      const json = await res.json();
-      const items = json.data || json;
-      return Array.isArray(items) ? items : [];
-    },
-    enabled: isPickerModalOpen && pickerTab === 'playlists' && !!adminKey,
-    staleTime: 1000 * 60 * 5,
-  });
-
-  const existingPlaylists = existingPlaylistsData || [];
 
   // ── TanStack Query: 음원 검색 결과 ──
   const { data: searchResultsData, isLoading: isSearchLoading } = useQuery({
@@ -335,6 +275,10 @@ export function PlaylistEditorProvider({ children }) {
   useEffect(() => {
     const handleAddTrackEvent = async (e) => {
       if (e && e.detail) {
+        if (tracksLocked) {
+          showWarningToast('이 플레이리스트의 수록곡은 바꿀 수 없습니다.', '곡 추가 안 됨');
+          return;
+        }
         const { custom_title, custom_artist, youtube_video_id } = e.detail;
         let vid = youtube_video_id || '';
         let itunesData = null;
@@ -355,7 +299,7 @@ export function PlaylistEditorProvider({ children }) {
         };
 
         if (checkIsDuplicateTrack(newTrack, formData.tracks)) {
-          showWarningToast(`'${newTrack.custom_title}' 곡은 이미 큐레이션 수록곡 목록에 추가되어 있습니다.`, '중복 곡 추가 방지');
+          showWarningToast(`'${newTrack.custom_title}' 곡은 이미 수록곡 목록에 추가되어 있습니다.`, '중복 곡 추가 방지');
           return;
         }
 
@@ -367,7 +311,7 @@ export function PlaylistEditorProvider({ children }) {
     };
     window.addEventListener('sofar-add-track', handleAddTrackEvent);
     return () => window.removeEventListener('sofar-add-track', handleAddTrackEvent);
-  }, [formData.tracks, showWarningToast]);
+  }, [formData.tracks, tracksLocked, showWarningToast]);
 
   // 검색 항목 추가
   const handleAddSearchTrack = async (item) => {
@@ -401,7 +345,7 @@ export function PlaylistEditorProvider({ children }) {
     };
 
     if (checkIsDuplicateTrack(newTrack, formData.tracks)) {
-      showWarningToast(`'${newTrack.custom_title}' 곡은 이미 큐레이션 수록곡 목록에 추가되어 있습니다.`, '중복 곡 추가 방지');
+      showWarningToast(`'${newTrack.custom_title}' 곡은 이미 수록곡 목록에 추가되어 있습니다.`, '중복 곡 추가 방지');
       return;
     }
 
@@ -444,7 +388,7 @@ export function PlaylistEditorProvider({ children }) {
     };
 
     if (checkIsDuplicateTrack(newTrack, formData.tracks)) {
-      showWarningToast(`'${newTrack.custom_title}' 곡은 이미 큐레이션 수록곡 목록에 추가되어 있습니다.`, '중복 곡 추가 방지');
+      showWarningToast(`'${newTrack.custom_title}' 곡은 이미 수록곡 목록에 추가되어 있습니다.`, '중복 곡 추가 방지');
       setSearchQuery('');
       setIsSearchOpen(false);
       return;
@@ -679,96 +623,6 @@ export function PlaylistEditorProvider({ children }) {
     }
   };
 
-  // 피커 모달 헬퍼
-  const handleSelectPlaylistToView = (playlistId) => {
-    setSelectedPlaylistId(playlistId);
-    if (!playlistId) {
-      setSelectedPlaylistTracks([]);
-      return;
-    }
-    const target = existingPlaylists.find((p) => String(p.id) === String(playlistId));
-    if (target && Array.isArray(target.tracks)) {
-      setSelectedPlaylistTracks(target.tracks);
-    } else {
-      setSelectedPlaylistTracks([]);
-    }
-  };
-
-  const toggleCheckPickerTrack = (trackKey) => {
-    setCheckedPickerTracks((prev) => {
-      const next = new Set(prev);
-      if (next.has(trackKey)) {
-        next.delete(trackKey);
-      } else {
-        next.add(trackKey);
-      }
-      return next;
-    });
-  };
-
-  const toggleAllPickerTracks = (tracksList) => {
-    setCheckedPickerTracks((prev) => {
-      const next = new Set(prev);
-      const allKeys = tracksList.map((t, idx) => `${t.title || t.custom_title}-${t.artist || t.custom_artist}-${idx}`);
-      const isAllChecked = allKeys.every((k) => next.has(k));
-      if (isAllChecked) {
-        allKeys.forEach((k) => next.delete(k));
-      } else {
-        allKeys.forEach((k) => next.add(k));
-      }
-      return next;
-    });
-  };
-
-  const handleApplyPickerSelection = async () => {
-    const listToSearch = pickerTab === 'popular' ? popularTracks : selectedPlaylistTracks;
-    const selectedItems = [];
-    listToSearch.forEach((t, idx) => {
-      const key = `${t.title || t.custom_title}-${t.artist || t.custom_artist}-${idx}`;
-      if (checkedPickerTracks.has(key)) {
-        selectedItems.push(t);
-      }
-    });
-
-    setIsPickerModalOpen(false);
-    setCheckedPickerTracks(new Set());
-
-    if (selectedItems.length === 0) return;
-
-    const enrichedTracks = await Promise.all(
-      selectedItems.map(async (t) => {
-        const title = t.custom_title || t.title || '';
-        const artist = t.custom_artist || t.artist || '';
-        let thumbnail = t.thumbnail || t.cover || t.cover_url || '';
-        let vid = t.youtube_video_id || t.youtubeId || '';
-
-        if (!thumbnail || !vid) {
-          const itunesData = await autoMatchItunesMetadata(title, artist);
-          if (itunesData && !thumbnail) {
-            thumbnail = itunesData.thumbnail || '';
-          }
-          if (!vid) {
-            vid = await autoMatchYoutubeVideoId(title, artist);
-          }
-        }
-
-        return {
-          id: `track-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-          custom_title: title || '무제',
-          custom_artist: artist || '알 수 없음',
-          youtube_video_id: vid || '',
-          thumbnail: thumbnail || '',
-          is_confirmed: true,
-        };
-      })
-    );
-
-    setFormData((prev) => ({
-      ...prev,
-      tracks: [...prev.tracks, ...enrichedTracks],
-    }));
-  };
-
   // 드래그 앤 드롭 헬퍼
   const handleTrackDragOver = (e, idx) => {
     e.preventDefault();
@@ -917,7 +771,7 @@ export function PlaylistEditorProvider({ children }) {
           };
 
           if (checkIsDuplicateTrack(initialTrack, formData.tracks)) {
-            showWarningToast(`'${initialTrack.custom_title}' 곡은 이미 큐레이션 수록곡 목록에 추가되어 있습니다.`, '중복 곡 추가 방지');
+            showWarningToast(`'${initialTrack.custom_title}' 곡은 이미 수록곡 목록에 추가되어 있습니다.`, '중복 곡 추가 방지');
             return;
           }
 
@@ -988,7 +842,7 @@ export function PlaylistEditorProvider({ children }) {
             is_confirmed: true,
           };
           if (checkIsDuplicateTrack(initialTrack, formData.tracks)) {
-            showWarningToast('이미 큐레이션 수록곡 목록에 추가되어 있습니다.', '중복 곡 추가 방지');
+            showWarningToast('이미 수록곡 목록에 추가되어 있습니다.', '중복 곡 추가 방지');
             return;
           }
           setFormData((prev) => {
@@ -1039,7 +893,7 @@ export function PlaylistEditorProvider({ children }) {
             is_confirmed: true,
           };
           if (checkIsDuplicateTrack(initialTrack, formData.tracks)) {
-            showWarningToast(`'${initialTrack.custom_title}' 곡은 이미 큐레이션 수록곡 목록에 추가되어 있습니다.`, '중복 곡 추가 방지');
+            showWarningToast(`'${initialTrack.custom_title}' 곡은 이미 수록곡 목록에 추가되어 있습니다.`, '중복 곡 추가 방지');
             return;
           }
           setFormData((prev) => {
@@ -1086,8 +940,8 @@ export function PlaylistEditorProvider({ children }) {
   const handleSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
 
-    if (isSystem) {
-      showWarningToast('시스템 기본 장르 큐레이션은 실시간 차트와 연동되어 직접 수정할 수 없습니다.', '시스템 고정');
+    if (isGenre) {
+      showWarningToast('장르 차트는 음원 차트로 자동으로 만들어 직접 고칠 수 없습니다.', '저장 안 됨');
       return;
     }
 
@@ -1108,14 +962,8 @@ export function PlaylistEditorProvider({ children }) {
     }
 
     try {
-      const url = isUserType
-        ? `${API_BASE}/api/admin/user-playlists/${id}`
-        : (isNew ? `${API_BASE}/api/admin/playlists` : `${API_BASE}/api/admin/playlists/${id}`);
+      const url = `${API_BASE}/api/admin/user-playlists${isNew ? '' : `/${id}`}`;
       const method = isNew ? 'POST' : 'PATCH';
-
-      const tagsString = typeof formData.tags === 'string'
-        ? formData.tags.trim()
-        : (Array.isArray(formData.tags) ? formData.tags.join(', ') : '');
 
       // 테마는 꾸몄거나 원래 있던 것을 지울 때만 보낸다 (기본 테마면 null로 지움)
       const themePatch =
@@ -1123,44 +971,23 @@ export function PlaylistEditorProvider({ children }) {
           ? { now_playing_theme: hasCustomTheme(formData.now_playing_theme) ? normalizeTheme(formData.now_playing_theme) : null }
           : {};
 
-      // 노출 기간: 둘 다 쓰거나 둘 다 비워야 한다. 정했거나 원래 있던 것을 지울 때만 보낸다
-      const seasonStart = (formData.season_start || '').trim();
-      const seasonEnd = (formData.season_end || '').trim();
-      if (!isUserType && (seasonStart || seasonEnd)) {
-        const monthDay = /^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
-        if (!monthDay.test(seasonStart) || !monthDay.test(seasonEnd)) {
-          alert('노출 기간은 시작과 끝을 모두 MM-DD 형식으로 입력해 주세요. (예: 12-01)');
-          setIsSaving(false);
-          return;
-        }
-      }
-      const seasonPatch = !isUserType && (seasonStart || seasonEnd || hadSavedSeason)
-        ? { season_start: seasonStart || null, season_end: seasonEnd || null }
-        : {};
-
-      // 추천 탭에도 노출: 켰거나 원래 켜져 있던 것을 끌 때만 보낸다 (열이 없는 DB에서도 저장되게)
-      // 분류가 '추천'이면 이미 추천 탭에만 보이므로 끈다
-      const recommendOn = formData.category !== 'recommend' && formData.show_in_recommend === true;
-      const recommendPatch = !isUserType && (recommendOn || hadSavedRecommend)
-        ? { show_in_recommend: recommendOn }
-        : {};
-
-      const payload = isUserType
-        ? { title: formData.title, cover_url: formData.cover, is_public: formData.is_active, tracks: validTracks, ...themePatch }
-        : {
-            title: formData.title,
-            subtitle: formData.subtitle || '',
-            category: formData.category || 'theme',
-            category_label: formData.category_label || 'sofar',
-            cover: formData.cover || '',
-            tag: tagsString,
-            author: formData.author || 'sofar',
-            is_active: formData.is_active,
-            tracks: validTracks,
-            ...themePatch,
-            ...seasonPatch,
-            ...recommendPatch,
-          };
+      const payload = {
+        title: formData.title,
+        cover_url: formData.cover,
+        is_public: formData.is_public,
+        // 저장된 곡은 id를 함께 보내 같은 행을 고치게 한다 (가사 싱크가 유지된다)
+        ...(tracksLocked
+          ? {}
+          : {
+              tracks: validTracks.map((t) => ({
+                id: String(t.id || ''),
+                custom_title: t.custom_title,
+                custom_artist: t.custom_artist,
+                youtube_video_id: t.youtube_video_id || '',
+              })),
+            }),
+        ...themePatch,
+      };
 
       const res = await fetch(url, {
         method,
@@ -1176,25 +1003,22 @@ export function PlaylistEditorProvider({ children }) {
         throw new Error(json?.message || '저장 중 오류가 발생했습니다.');
       }
 
-      // 1) 캐시 무효화 (상세 및 목록)
+      // 1) 상세 캐시 무효화
       queryClient.invalidateQueries({ queryKey: ['playlistDetail'] });
-      queryClient.invalidateQueries({ queryKey: ['adminPlaylists'] });
-      queryClient.invalidateQueries({ queryKey: ['popularTracks'] });
 
       // 2) 전역 목록 및 대시보드 상태 즉시 갱신
       if (adminKey) {
         try {
           await Promise.all([
             // 목록 화면이 로딩으로 바뀌지 않게 뒤에서 갱신한다
-            fetchPlaylists(adminKey, true),
-            fetchUserPlaylists(adminKey, true),
+            fetchSharedPlaylists(adminKey, true),
             fetchDashboardInsights(adminKey),
           ]);
         } catch (_) {}
       }
 
-      showSuccessToast(isNew ? '새 큐레이션이 성공적으로 생성되었습니다!' : '큐레이션 수정이 완료되었습니다!', '저장 성공');
-      navigate(isUserType ? '/curations?category=user_shared' : '/curations');
+      showSuccessToast(isNew ? '새 플레이리스트를 만들었습니다.' : '플레이리스트를 저장했습니다.', '저장 성공');
+      navigate(`/playlists?tab=${formData.is_public ? 'shared' : 'review'}`);
     } catch (err) {
       console.error('Save failed:', err);
       showErrorToast(err.message || '서버 연결 실패', '저장 실패');
@@ -1209,9 +1033,9 @@ export function PlaylistEditorProvider({ children }) {
     isRightSidebarOpen,
     navigate,
     id,
-    isUserType,
-    isReadonly,
-    isSystem,
+    isGenre,
+    tracksLocked,
+    isManaged: isNew || fetchedPlaylistDetail?.owner_managed === true,
     isNew,
     adminKey,
     isLoading: isDetailLoading,
@@ -1247,22 +1071,6 @@ export function PlaylistEditorProvider({ children }) {
     setLinkImportText,
     isImportingLinks,
     handleApplyLinkImport,
-    // Picker modal
-    isPickerModalOpen,
-    setIsPickerModalOpen,
-    pickerTab,
-    setPickerTab,
-    isPopularLoading,
-    popularTracks,
-    existingPlaylists,
-    selectedPlaylistId,
-    selectedPlaylistTracks,
-    checkedPickerTracks,
-    setCheckedPickerTracks,
-    handleSelectPlaylistToView,
-    toggleCheckPickerTrack,
-    toggleAllPickerTracks,
-    handleApplyPickerSelection,
     // Track detail modal
     selectedTrackDetail,
     setSelectedTrackDetail,

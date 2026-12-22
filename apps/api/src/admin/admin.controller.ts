@@ -11,7 +11,8 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { AdminGuard } from './admin.guard';
-import { AdminService, CuratedPlaylistDto } from './admin.service';
+import { AdminService } from './admin.service';
+import type { GenrePlaylistDto, PlaylistInput } from './admin.service';
 import { RematchChange, VideoRematchService } from './video-rematch';
 
 @Controller('admin')
@@ -29,91 +30,20 @@ export class AdminController {
     return { success: true };
   }
 
-  /** 전체 큐레이션 플레이리스트 목록 */
-  @Get('playlists')
+  /** 장르별 인기곡 목록 (차트에서 자동 생성, 보기만) */
+  @Get('genre-playlists')
   @UseGuards(AdminGuard)
-  async listPlaylists(): Promise<{
+  async listGenrePlaylists(): Promise<{
     success: boolean;
-    data: CuratedPlaylistDto[];
+    data: GenrePlaylistDto[];
   }> {
-    const playlists = await this.adminService.listPlaylists();
-    return { success: true, data: playlists };
+    return {
+      success: true,
+      data: await this.adminService.listGenrePlaylists(),
+    };
   }
 
-  /** 단일 플레이리스트 상세 */
-  @Get('playlists/:id')
-  @UseGuards(AdminGuard)
-  async getPlaylist(
-    @Param('id') id: string,
-  ): Promise<{ success: boolean; data: CuratedPlaylistDto | null }> {
-    const playlist = await this.adminService.getPlaylist(id);
-    return { success: true, data: playlist };
-  }
-
-  /** 신규 플레이리스트 생성 */
-  @Post('playlists')
-  @UseGuards(AdminGuard)
-  async createPlaylist(@Body() body: CuratedPlaylistDto): Promise<{
-    success: boolean;
-    data: CuratedPlaylistDto | null;
-    message?: string;
-  }> {
-    try {
-      const playlist = await this.adminService.createPlaylist(body);
-      return { success: !!playlist, data: playlist };
-    } catch (err: any) {
-      return {
-        success: false,
-        data: null,
-        message: err?.message || 'Create playlist failed',
-      };
-    }
-  }
-
-  /** 플레이리스트 수정 */
-  @Patch('playlists/:id')
-  @UseGuards(AdminGuard)
-  async updatePlaylist(
-    @Param('id') id: string,
-    @Body() body: Partial<CuratedPlaylistDto>,
-  ): Promise<{
-    success: boolean;
-    data: CuratedPlaylistDto | null;
-    message?: string;
-  }> {
-    try {
-      const playlist = await this.adminService.updatePlaylist(id, body);
-      return { success: !!playlist, data: playlist };
-    } catch (err: any) {
-      return {
-        success: false,
-        data: null,
-        message: err?.message || 'Update playlist failed',
-      };
-    }
-  }
-
-  /** 플레이리스트 삭제 */
-  @Delete('playlists/:id')
-  @UseGuards(AdminGuard)
-  async deletePlaylist(@Param('id') id: string): Promise<{ success: boolean }> {
-    const result = await this.adminService.deletePlaylist(id);
-    return { success: result };
-  }
-
-  /** 플레이리스트 노출 순서 일괄 변경 */
-  @Patch('playlists-reorder')
-  @UseGuards(AdminGuard)
-  async reorderPlaylists(
-    @Body() body: { orderedIds: string[] },
-  ): Promise<{ success: boolean }> {
-    const result = await this.adminService.reorderPlaylists(
-      body.orderedIds || [],
-    );
-    return { success: result };
-  }
-
-  /** 전체 공유 플레이리스트 목록 */
+  /** 공유 플레이리스트 목록 (리스너·운영 계정·sofar, 운영 계정 것은 비공개 포함) */
   @Get('user-playlists')
   @UseGuards(AdminGuard)
   async listUserPlaylists(): Promise<{ success: boolean; data: any[] }> {
@@ -121,7 +51,7 @@ export class AdminController {
     return { success: true, data: playlists };
   }
 
-  /** 단일 유저 플레이리스트 상세 */
+  /** 공유 플레이리스트 상세 */
   @Get('user-playlists/:id')
   @UseGuards(AdminGuard)
   async getUserPlaylist(
@@ -131,18 +61,30 @@ export class AdminController {
     return { success: true, data: playlist };
   }
 
-  /** 유저 플레이리스트 수정 */
+  /** 새 플레이리스트 (sofar 공식 계정으로 만든다) */
+  @Post('user-playlists')
+  @UseGuards(AdminGuard)
+  async createPlaylist(
+    @Body() body: PlaylistInput,
+  ): Promise<{ success: boolean; data: { id: string } }> {
+    return {
+      success: true,
+      data: await this.adminService.createPlaylist(body || {}),
+    };
+  }
+
+  /** 공유 플레이리스트 수정 (수록곡은 운영 계정 것만) */
   @Patch('user-playlists/:id')
   @UseGuards(AdminGuard)
   async updateUserPlaylist(
     @Param('id') id: string,
-    @Body() body: any,
-  ): Promise<{ success: boolean; data: any; message?: string }> {
-    const playlist = await this.adminService.updateUserPlaylist(id, body);
+    @Body() body: PlaylistInput,
+  ): Promise<{ success: boolean; data: any }> {
+    const playlist = await this.adminService.updateUserPlaylist(id, body || {});
     return { success: !!playlist, data: playlist };
   }
 
-  /** 유저 플레이리스트 삭제 */
+  /** 공유 플레이리스트 삭제 */
   @Delete('user-playlists/:id')
   @UseGuards(AdminGuard)
   async deleteUserPlaylist(
@@ -167,8 +109,8 @@ export class AdminController {
     return { success: true, data };
   }
 
-  /** 큐레이션 수록곡 유튜브 영상 다시 매칭: 미리보기 (저장하지 않음) */
-  @Post('playlists/:id/rematch-videos/preview')
+  /** 운영 계정 플레이리스트 수록곡의 유튜브 영상 다시 매칭: 미리보기 (저장하지 않음) */
+  @Post('user-playlists/:id/rematch-videos/preview')
   @UseGuards(AdminGuard)
   @HttpCode(HttpStatus.OK)
   async previewRematch(@Param('id') id: string) {
@@ -176,8 +118,8 @@ export class AdminController {
     return { success: true, data };
   }
 
-  /** 큐레이션 수록곡 유튜브 영상 다시 매칭: 미리보기에서 고른 변경만 저장 */
-  @Post('playlists/:id/rematch-videos/apply')
+  /** 운영 계정 플레이리스트 수록곡의 유튜브 영상 다시 매칭: 미리보기에서 고른 변경만 저장 */
+  @Post('user-playlists/:id/rematch-videos/apply')
   @UseGuards(AdminGuard)
   @HttpCode(HttpStatus.OK)
   async applyRematch(

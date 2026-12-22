@@ -13,7 +13,7 @@ const watchUrl = (id) => `https://www.youtube.com/watch?v=${id}`;
 const hasChange = (it) => it.status === 'change' || Boolean(it.rename);
 
 /**
- * 큐레이션 수록곡의 곡 정보·유튜브 영상을 현재 규칙으로 다시 고른다.
+ * sofar·운영 계정 플레이리스트 수록곡의 곡 정보·유튜브 영상을 현재 규칙으로 다시 고른다.
  * - 영어 이름으로 저장된 한국 곡은 한국어 정식 이름을 제안한다
  * - 영상은 (바뀐) 이름으로 다시 찾아 더 나은 영상이 있으면 제안한다
  * 1) 미리보기: 플레이리스트마다 바뀔 곡을 모아 보여 준다 (저장하지 않음)
@@ -27,9 +27,9 @@ export default function VideoRematchModal({ isOpen, onClose, playlists, adminKey
   const [selected, setSelected] = useState(new Set()); // `${playlistId}:${index}`
   const cancelRef = useRef(false);
 
-  // 시스템 장르(실시간 차트)는 제외
+  // 리스너가 만든 플레이리스트의 수록곡은 바꾸지 않는다
   const targets = useMemo(
-    () => (playlists || []).filter((p) => p?.id && !p.is_system && !String(p.id).startsWith('cat-')),
+    () => (playlists || []).filter((p) => p?.id && p.owner_managed),
     [playlists],
   );
 
@@ -77,7 +77,7 @@ export default function VideoRematchModal({ isOpen, onClose, playlists, adminKey
       const p = targets[i];
       setProgress({ done: i, total: targets.length, current: p.title || p.id });
       try {
-        const res = await fetch(`${API_BASE}/api/admin/playlists/${encodeURIComponent(p.id)}/rematch-videos/preview`, {
+        const res = await fetch(`${API_BASE}/api/admin/user-playlists/${encodeURIComponent(p.id)}/rematch-videos/preview`, {
           method: 'POST',
           headers: { 'x-admin-key': adminKey },
         });
@@ -126,7 +126,7 @@ export default function VideoRematchModal({ isOpen, onClose, playlists, adminKey
     let failed = 0;
     for (const [playlistId, list] of byPlaylist) {
       try {
-        const res = await fetch(`${API_BASE}/api/admin/playlists/${encodeURIComponent(playlistId)}/rematch-videos/apply`, {
+        const res = await fetch(`${API_BASE}/api/admin/user-playlists/${encodeURIComponent(playlistId)}/rematch-videos/apply`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-admin-key': adminKey },
           body: JSON.stringify({ changes: list }),
@@ -206,14 +206,14 @@ export default function VideoRematchModal({ isOpen, onClose, playlists, adminKey
         {phase === 'idle' && (
           <div className="vrm-intro">
             <p>
-              큐레이션 플레이리스트 {targets.length}개의 수록곡을 다시 확인합니다. 영어 이름으로 저장된 한국 곡은 한국어 정식 이름으로 바꾸고,
+              sofar와 운영 계정의 플레이리스트 {targets.length}개의 수록곡을 다시 확인합니다. 영어 이름으로 저장된 한국 곡은 한국어 정식 이름으로 바꾸고,
               영상은 공식 음원·가사 영상을 우선해 다시 찾습니다. 뮤직비디오·라이브·노래방 영상은 뒤로 미룹니다.
             </p>
             <ul>
               <li>해외 곡과 이미 한국어 이름인 곡은 이름을 바꾸지 않습니다.</li>
               <li>수동 매칭한 곡과, 검색 결과에 없는 직접 고른 영상은 바꾸지 않습니다.</li>
               <li>새 영상이 지금 영상보다 확실히 나을 때만 변경을 제안합니다.</li>
-              <li>실시간 차트 장르 플레이리스트는 제외합니다.</li>
+              <li>리스너가 만든 플레이리스트와 장르 차트는 제외합니다.</li>
               <li>곡이 많으면 몇 분 걸릴 수 있습니다.</li>
             </ul>
           </div>

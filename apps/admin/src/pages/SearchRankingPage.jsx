@@ -504,7 +504,7 @@ export default function SearchRankingPage() {
             </div>
           </div>
 
-          {/* ── 4. Standalone Table Card (Matching CurationsPage .admin-table-card) ── */}
+          {/* ── 4. Standalone Table Card (Matching PlaylistsPage .admin-table-card) ── */}
           <div className="sr-table-card">
               {/* 초기 데이터 로딩 상태 (모든 탭 공통) */}
               {isSearchRankingLoading && trendingKeywords.length === 0 && trendingArtists.length === 0 && recentLogs.length === 0 ? (

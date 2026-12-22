@@ -1,10 +1,10 @@
 import { SearchUnavailableError } from '../../chart/chart.service';
 import {
   CurationFeedService,
-  feedPlaylistId,
+  feedRecordId,
   MAX_NEW_PLAYLISTS_PER_RUN,
 } from './curation-feed.service';
-import { FeedPlaylistRow } from './curation-feed.repository';
+import { CurationFeedRepository, FeedRecord } from './curation-feed.repository';
 import {
   DEFAULT_FEED_SETTINGS,
   FeedPayload,
@@ -14,20 +14,41 @@ import {
   parseFeedSettings,
 } from './curation-feed.types';
 
+const TITLE = '힙합 / 랩 에센셜';
+const COVER = 'https://is1-ssl.mzstatic.com/image/a/600x600bb.jpg';
+const PLAYLIST_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const NEW_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
 function makeRepo(opts: {
   settings?: FeedSettings | null;
-  existing?: FeedPlaylistRow | null;
+  /** 장부에 있는 행 */
+  record?: FeedRecord | null;
+  /** 지금 공유 플레이리스트 (관리자가 지웠으면 null) */
+  current?: { title: string; cover: string } | null;
 }) {
   return {
     getSettings: jest.fn().mockResolvedValue(opts.settings ?? null),
     saveSettings: jest.fn(),
-    findByExternalId: jest.fn().mockResolvedValue(opts.existing ?? null),
-    insertPlaylist: jest.fn(async (row: { id: string }) => row.id),
+    findRecord: jest.fn().mockResolvedValue(opts.record ?? null),
+    findRecordsByPlaylist: jest.fn(async (): Promise<FeedRecord[]> => []),
+    insertRecord: jest.fn(
+      async (_row: Record<string, unknown>): Promise<void> => undefined,
+    ),
+    updateRecord: jest.fn().mockResolvedValue(undefined),
+    deleteRecords: jest.fn().mockResolvedValue(undefined),
+    createPlaylist: jest.fn(async (_input: any) => NEW_ID),
+    readPlaylist: jest
+      .fn()
+      .mockResolvedValue(
+        opts.current === undefined
+          ? { title: TITLE, cover: COVER }
+          : opts.current,
+      ),
     updatePlaylist: jest.fn().mockResolvedValue(undefined),
+    publishPlaylists: jest.fn(async (ids: string[]) => ids),
+    deletePlaylists: jest.fn(async (ids: string[]) => ids),
     getCatalog: jest.fn().mockResolvedValue(null),
     saveCatalog: jest.fn().mockResolvedValue(undefined),
-    updateFeedPlaylists: jest.fn(async (ids: string[]) => ids),
-    deleteFeedPlaylists: jest.fn(async () => []),
     createRequests: jest.fn(async (keys: string[], options = {}) =>
       keys.map((key, i) => ({
         id: `r${i}`,
@@ -58,6 +79,11 @@ function makeMatcher() {
     ),
   };
 }
+
+const makeService = (
+  repo: ReturnType<typeof makeRepo>,
+  matcher: { matchOriginalTrack: jest.Mock } = makeMatcher(),
+) => new CurationFeedService(repo, matcher as any);
 
 function payload(
   trackCount: number,
@@ -94,16 +120,11 @@ function payload(
   return parsed.value;
 }
 
-const existingRow = (over: Partial<FeedPlaylistRow> = {}): FeedPlaylistRow => ({
+const savedRecord = (over: Partial<FeedRecord> = {}): FeedRecord => ({
   id: 'feed-genre-hiphop-1234',
-  title: '힙합 / 랩 에센셜',
-  cover: 'https://is1-ssl.mzstatic.com/image/a/600x600bb.jpg',
-  is_active: true,
+  external_id: 'cf:genre:hiphop',
   external_revision: 'rev-1',
-  external_meta: {
-    title: '힙합 / 랩 에센셜',
-    cover: 'https://is1-ssl.mzstatic.com/image/a/600x600bb.jpg',
-  },
+  external_meta: { playlistId: PLAYLIST_ID, title: TITLE, cover: COVER },
   ...over,
 });
 
@@ -118,10 +139,10 @@ describe('CurationFeedService.receive', () => {
   it('revision이 저장된 값과 같으면 매칭·저장 없이 unchanged', async () => {
     const repo = makeRepo({
       settings: settings(),
-      existing: existingRow({ external_revision: 'rev-2' }),
+      record: savedRecord({ external_revision: 'rev-2' }),
     });
     const matcher = makeMatcher();
-    const service = new CurationFeedService(repo, matcher as any);
+    const service = makeService(repo, matcher);
 
     const result = await service.receive(payload(12, 0, 'rev-2'));
 
@@ -129,7 +150,7 @@ describe('CurationFeedService.receive', () => {
       accepted: [
         {
           externalId: 'cf:genre:hiphop',
-          id: 'feed-genre-hiphop-1234',
+          id: PLAYLIST_ID,
           status: 'unchanged',
         },
       ],
@@ -137,12 +158,27 @@ describe('CurationFeedService.receive', () => {
     });
     expect(matcher.matchOriginalTrack).not.toHaveBeenCalled();
     expect(repo.updatePlaylist).not.toHaveBeenCalled();
-    expect(repo.insertPlaylist).not.toHaveBeenCalled();
+    expect(repo.createPlaylist).not.toHaveBeenCalled();
+  });
+
+  it('관리자가 지운 플레이리스트는 새 리비전이 와도 다시 만들지 않는다', async () => {
+    const repo = makeRepo({
+      settings: settings(),
+      record: savedRecord(),
+      current: null,
+    });
+    const matcher = makeMatcher();
+
+    const result = await makeService(repo, matcher).receive(payload(12));
+
+    expect(result.accepted[0].status).toBe('unchanged');
+    expect(matcher.matchOriginalTrack).not.toHaveBeenCalled();
+    expect(repo.createPlaylist).not.toHaveBeenCalled();
   });
 
   it('매칭 후 남은 곡이 minTracks보다 적으면 rejected', async () => {
     const repo = makeRepo({ settings: settings({ minTracks: 10 }) });
-    const service = new CurationFeedService(repo, makeMatcher() as any);
+    const service = makeService(repo);
 
     const result = await service.receive(payload(12, 3));
 
@@ -153,39 +189,41 @@ describe('CurationFeedService.receive', () => {
         reason: 'tracks: 3 of 12 could not be matched (minimum 10)',
       },
     ]);
-    expect(repo.insertPlaylist).not.toHaveBeenCalled();
+    expect(repo.createPlaylist).not.toHaveBeenCalled();
   });
 
-  it('매칭 안 된 곡은 빼고 만든다. autoPublish=false면 비활성 초안', async () => {
+  it('매칭 안 된 곡은 빼고 만든다. autoPublish=false면 비공개로 두고 장부에 연결한다', async () => {
     const repo = makeRepo({ settings: settings({ autoPublish: true }) });
-    const service = new CurationFeedService(repo, makeMatcher() as any);
+    const service = makeService(repo);
 
     const result = await service.receive(payload(12, 2));
 
     expect(result.accepted).toEqual([
-      {
-        externalId: 'cf:genre:hiphop',
-        id: feedPlaylistId('cf:genre:hiphop'),
-        status: 'created',
-      },
+      { externalId: 'cf:genre:hiphop', id: NEW_ID, status: 'created' },
     ]);
-    const row = repo.insertPlaylist.mock.calls[0][0] as any;
-    expect(row.tracks).toHaveLength(10);
-    expect(row.tracks[0]).toMatchObject({
+    const created = repo.createPlaylist.mock.calls[0][0];
+    expect(created.tracks).toHaveLength(10);
+    expect(created.tracks[0]).toEqual({
       custom_title: 'Song 2',
       custom_artist: 'Artist 2',
       youtube_video_id: 'vid-q 2',
-      searchQuery: 'q 2',
     });
-    // 수집기가 준 100x100 앨범아트는 600x600으로 올려 저장한다
-    expect(row.tracks[0].artwork).toContain('600x600bb');
-    // 요청의 autoPublish=false가 우선 → 관리자 승인 대기
-    expect(row.is_active).toBe(false);
-    expect(row.source).toBe('curation_feed');
-    expect(row.external_id).toBe('cf:genre:hiphop');
-    expect(row.cover).toContain('600x600bb');
-    // 부제 '12곡'은 매칭된 곡 수(10곡)로 맞춘다
-    expect(row.subtitle).toBe('10곡');
+    // 요청의 autoPublish=false가 우선 → 관리자 검토 대기
+    expect(created.isPublic).toBe(false);
+    // 받은 100x100 앨범아트는 600x600으로 올려 표지로 쓴다
+    expect(created.cover).toContain('600x600bb');
+
+    // 장부에는 곡을 두지 않고 어떤 플레이리스트가 되었는지만 남긴다
+    const row = repo.insertRecord.mock.calls[0][0] as any;
+    expect(row).toMatchObject({
+      id: feedRecordId('cf:genre:hiphop'),
+      source: 'curation_feed',
+      external_id: 'cf:genre:hiphop',
+      external_revision: 'rev-2',
+      is_active: false,
+      tracks: [],
+    });
+    expect(row.external_meta.playlistId).toBe(NEW_ID);
     // 빠진 곡은 관리자 화면용으로 남긴다
     expect(row.external_meta.skipped).toEqual([
       {
@@ -205,40 +243,63 @@ describe('CurationFeedService.receive', () => {
     ]);
   });
 
+  it('장부에 남기지 못하면 만든 플레이리스트를 지운다 (다음 전송 때 겹치지 않게)', async () => {
+    const repo = makeRepo({ settings: settings() });
+    repo.insertRecord.mockRejectedValueOnce(new Error('db down'));
+
+    const result = await makeService(repo).receive(payload(12));
+
+    expect(result.rejected[0].reason).toBe('internal error');
+    expect(repo.deletePlaylists).toHaveBeenCalledWith([NEW_ID]);
+  });
+
   it('수신 측 autoPublish=true이고 요청도 막지 않으면 바로 게시한다', async () => {
     const repo = makeRepo({ settings: settings({ autoPublish: true }) });
-    const service = new CurationFeedService(repo, makeMatcher() as any);
+    const service = makeService(repo);
     const p = payload(10);
     p.playlists[0].autoPublish = true;
 
     await service.receive(p);
 
-    expect((repo.insertPlaylist.mock.calls[0][0] as any).is_active).toBe(true);
+    expect(repo.createPlaylist.mock.calls[0][0].isPublic).toBe(true);
   });
 
-  it('갱신 때 게시 상태와 관리자가 바꾼 제목은 유지하고 곡만 바꾼다', async () => {
+  it('갱신 때 공개 여부와 관리자가 바꾼 제목은 유지하고 곡만 바꾼다', async () => {
     const repo = makeRepo({
       settings: settings(),
-      existing: existingRow({ title: '관리자가 고친 제목' }),
+      record: savedRecord(),
+      current: { title: '관리자가 고친 제목', cover: COVER },
     });
-    const service = new CurationFeedService(repo, makeMatcher() as any);
+    const service = makeService(repo);
 
     const result = await service.receive(payload(12));
 
-    expect(result.accepted[0].status).toBe('updated');
+    expect(result.accepted[0]).toMatchObject({
+      id: PLAYLIST_ID,
+      status: 'updated',
+    });
     const [id, patch] = repo.updatePlaylist.mock.calls[0] as [string, any];
-    expect(id).toBe('feed-genre-hiphop-1234');
-    expect(patch).not.toHaveProperty('is_active');
+    expect(id).toBe(PLAYLIST_ID);
+    expect(patch).not.toHaveProperty('is_public');
     expect(patch).not.toHaveProperty('title');
     expect(patch.cover).toContain('600x600bb'); // 표지는 손대지 않았으므로 피드 값
     expect(patch.tracks).toHaveLength(12);
-    expect(patch.external_revision).toBe('rev-2');
+    expect(repo.updateRecord).toHaveBeenCalledWith(
+      'feed-genre-hiphop-1234',
+      expect.objectContaining({
+        external_revision: 'rev-2',
+        external_meta: expect.objectContaining({
+          playlistId: PLAYLIST_ID,
+          title: TITLE,
+        }),
+      }),
+    );
   });
 
   it('설정에서 꺼져 있으면 모두 rejected', async () => {
     const repo = makeRepo({ settings: settings({ enabled: false }) });
     const matcher = makeMatcher();
-    const service = new CurationFeedService(repo, matcher as any);
+    const service = makeService(repo, matcher);
 
     const result = await service.receive(payload(12));
 
@@ -250,7 +311,7 @@ describe('CurationFeedService.receive', () => {
 describe('CurationFeedService.receiveIdempotent', () => {
   it('같은 키로 24시간 안에 다시 오면 처음 결과를 돌려준다', async () => {
     const repo = makeRepo({ settings: settings() });
-    const service = new CurationFeedService(repo, makeMatcher() as any);
+    const service = makeService(repo);
     const key = 'a'.repeat(64);
     const t0 = 1_000_000;
 
@@ -261,10 +322,10 @@ describe('CurationFeedService.receiveIdempotent', () => {
       t0 + 60_000,
     );
     expect(second).toBe(first);
-    expect(repo.findByExternalId).toHaveBeenCalledTimes(1);
+    expect(repo.findRecord).toHaveBeenCalledTimes(1);
 
     await service.receiveIdempotent(key, payload(12), t0 + 25 * 3600 * 1000);
-    expect(repo.findByExternalId).toHaveBeenCalledTimes(2);
+    expect(repo.findRecord).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -439,14 +500,14 @@ describe('외부 피드 카테고리 선택·생성 상한·일괄 처리', () =
     });
 
     const repo = makeRepo({ settings: settings() });
-    const service = new CurationFeedService(repo, makeMatcher() as any);
+    const service = makeService(repo);
     await service.receive(withRequest(payload(12)));
     expect(repo.updateRequest).toHaveBeenLastCalledWith(REQ, {
       status: 'done',
-      playlistId: expect.any(String),
+      playlistId: NEW_ID,
       reason: null,
     });
-    expect(repo.insertPlaylist).toHaveBeenCalledWith(
+    expect(repo.insertRecord).toHaveBeenCalledWith(
       expect.objectContaining({
         external_meta: expect.objectContaining({
           origin: 'request',
@@ -456,9 +517,7 @@ describe('외부 피드 카테고리 선택·생성 상한·일괄 처리', () =
     );
 
     const short = makeRepo({ settings: settings({ minTracks: 10 }) });
-    await new CurationFeedService(short, makeMatcher() as any).receive(
-      withRequest(payload(12, 5)),
-    );
+    await makeService(short).receive(withRequest(payload(12, 5)));
     expect(short.updateRequest).toHaveBeenLastCalledWith(REQ, {
       status: 'failed',
       reason: expect.stringMatching(/^tracks:/),
@@ -470,9 +529,7 @@ describe('외부 피드 카테고리 선택·생성 상한·일괄 처리', () =
         throw new SearchUnavailableError('paused');
       }),
     };
-    await new CurationFeedService(blocked, matcher as any).receive(
-      withRequest(payload(12)),
-    );
+    await makeService(blocked, matcher).receive(withRequest(payload(12)));
     expect(blocked.updateRequest).toHaveBeenLastCalledWith(REQ, {
       status: 'pending',
       reason: expect.stringMatching(/^deferred:/),
@@ -481,7 +538,7 @@ describe('외부 피드 카테고리 선택·생성 상한·일괄 처리', () =
 
   it('만들기 요청은 키를 표준화하고 중복을 없앤다', async () => {
     const repo = makeRepo({});
-    const service = new CurationFeedService(repo, makeMatcher() as any);
+    const service = makeService(repo);
     await service.createRequests([
       'era:2000s+genre:hiphop',
       'genre:hiphop+era:2000s',
@@ -497,7 +554,7 @@ describe('외부 피드 카테고리 선택·생성 상한·일괄 처리', () =
 
   it('세부 조건은 표준화해서 모든 요청에 붙인다', async () => {
     const repo = makeRepo({});
-    const service = new CurationFeedService(repo, makeMatcher() as any);
+    const service = makeService(repo);
     await service.createRequests(['genre:ballad', 'genre:rnb'], {
       yearFrom: 2012,
       yearTo: 2005,
@@ -525,14 +582,14 @@ describe('외부 피드 카테고리 선택·생성 상한·일괄 처리', () =
 
   it('조건이 비어 있으면 키만 넘긴다', async () => {
     const repo = makeRepo({});
-    const service = new CurationFeedService(repo, makeMatcher() as any);
+    const service = makeService(repo);
     await service.createRequests(['genre:ballad'], { region: 'mars' });
     expect(repo.createRequests).toHaveBeenCalledWith(['genre:ballad']);
   });
 
   it('한 번에 새로 만드는 수를 넘으면 다음 전송으로 미룬다', async () => {
     const repo = makeRepo({ settings: settings() });
-    const service = new CurationFeedService(repo, makeMatcher() as any);
+    const service = makeService(repo);
     const one = payload(12).playlists[0];
     const many = {
       ...payload(12),
@@ -552,31 +609,29 @@ describe('외부 피드 카테고리 선택·생성 상한·일괄 처리', () =
     expect(result.rejected[0].reason).toMatch(/^deferred:/);
   });
 
-  it('일괄 처리: 게시는 is_active만 켜고, 삭제는 카테고리도 설정에서 뺀다', async () => {
-    const repo = {
-      ...makeRepo({
-        settings: settings({
-          categories: [{ key: 'genre:hiphop' }, { key: 'genre:pop' }],
-        }),
+  it('일괄 처리: 피드로 받은 것만 공개하고, 삭제는 장부와 카테고리도 정리한다', async () => {
+    const repo = makeRepo({
+      settings: settings({
+        categories: [{ key: 'genre:hiphop' }, { key: 'genre:pop' }],
       }),
-      updateFeedPlaylists: jest.fn(async (ids: string[]) => ids),
-      deleteFeedPlaylists: jest.fn(async () => [
-        { id: 'feed-genre-hiphop-1', external_id: 'cf:genre:hiphop' },
-      ]),
-    };
-    const service = new CurationFeedService(repo, makeMatcher() as any);
+    });
+    repo.findRecordsByPlaylist.mockResolvedValue([savedRecord()]);
+    const service = makeService(repo);
 
-    await service.bulkUpdate('publish', ['a']);
-    expect(repo.updateFeedPlaylists).toHaveBeenLastCalledWith(
-      ['a'],
-      expect.objectContaining({ is_active: true }),
-    );
+    // 피드로 받지 않은 id가 섞여 와도 장부에 있는 것만 바꾼다
+    const published = await service.bulkUpdate('publish', [
+      PLAYLIST_ID,
+      NEW_ID,
+    ]);
+    expect(repo.publishPlaylists).toHaveBeenLastCalledWith([PLAYLIST_ID]);
+    expect(published.updated).toEqual([PLAYLIST_ID]);
 
-    const removed = await service.bulkUpdate('remove', ['feed-genre-hiphop-1']);
+    const removed = await service.bulkUpdate('remove', [PLAYLIST_ID]);
     expect(removed).toEqual({
-      updated: ['feed-genre-hiphop-1'],
+      updated: [PLAYLIST_ID],
       removedCategories: ['genre:hiphop'],
     });
+    expect(repo.deleteRecords).toHaveBeenCalledWith(['feed-genre-hiphop-1234']);
     expect(repo.saveSettings).toHaveBeenCalledWith(
       expect.objectContaining({ categories: [{ key: 'genre:pop' }] }),
     );
@@ -601,7 +656,7 @@ describe('CurationFeedService.enqueue (백그라운드 처리)', () => {
         },
       ),
     };
-    const service = new CurationFeedService(repo, matcher as any);
+    const service = makeService(repo, matcher);
 
     const first = service.enqueue('key-1', payload(12));
     expect(first).toMatchObject({ queued: 1, duplicate: false });
@@ -626,7 +681,7 @@ describe('CurationFeedService.enqueue (백그라운드 처리)', () => {
 
 describe('YouTube 검색이 막혔을 때', () => {
   it('찾아보지 못한 곡이 있으면 저장하지 않고 다음 전송으로 미룬다', async () => {
-    const repo = makeRepo({ settings: settings(), existing: existingRow() });
+    const repo = makeRepo({ settings: settings(), record: savedRecord() });
     let n = 0;
     const matcher = {
       matchOriginalTrack: jest.fn(
@@ -637,7 +692,7 @@ describe('YouTube 검색이 막혔을 때', () => {
         },
       ),
     };
-    const service = new CurationFeedService(repo, matcher as any);
+    const service = makeService(repo, matcher);
 
     const result = await service.receive(payload(12));
 
@@ -646,6 +701,6 @@ describe('YouTube 검색이 막혔을 때', () => {
       'deferred: youtube search unavailable (7 of 12 tracks not searched)',
     );
     expect(repo.updatePlaylist).not.toHaveBeenCalled();
-    expect(repo.insertPlaylist).not.toHaveBeenCalled();
+    expect(repo.createPlaylist).not.toHaveBeenCalled();
   });
 });

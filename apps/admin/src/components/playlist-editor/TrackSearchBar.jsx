@@ -121,7 +121,7 @@ export default function TrackSearchBar() {
                       <span className="autocomplete-title">{sug.custom_title}</span>
                       <span className="autocomplete-artist">{sug.custom_artist}</span>
                     </div>
-                    <div className="autocomplete-item-action" title="큐레이션에 추가">
+                    <div className="autocomplete-item-action" title="수록곡에 추가">
                       <Plus size={20} />
                     </div>
                   </div>

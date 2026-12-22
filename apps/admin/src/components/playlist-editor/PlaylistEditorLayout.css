@@ -237,6 +237,13 @@
   color: var(--text-muted);
 }
 
+.ple-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
 .ple-link-btn {
   display: inline-flex;
   align-items: center;

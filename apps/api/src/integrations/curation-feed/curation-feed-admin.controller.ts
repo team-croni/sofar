@@ -21,6 +21,7 @@ import {
   FeedSettings,
   MAX_CATEGORIES,
   parseFeedSettings,
+  UUID_RE,
 } from './curation-feed.types';
 
 /** 관리자 "자동화 설정" (외부 큐레이션 피드) */
@@ -84,7 +85,7 @@ export class CurationFeedAdminController {
     return { success: true, data };
   }
 
-  /** 외부 피드 플레이리스트 일괄 게시·삭제(카테고리도 해제). body: { ids: string[] } */
+  /** 외부 피드로 받은 공유 플레이리스트 일괄 공개·삭제(카테고리도 해제). body: { ids: string[] } (playlists.id) */
   @Post('playlists/:action')
   @HttpCode(HttpStatus.OK)
   async bulk(
@@ -105,7 +106,7 @@ export class CurationFeedAdminController {
       !ids ||
       ids.length === 0 ||
       ids.length > 100 ||
-      !ids.every((id) => typeof id === 'string' && /^[\w-]{1,120}$/.test(id))
+      !ids.every((id) => typeof id === 'string' && UUID_RE.test(id))
     )
       throw new BadRequestException(
         'ids는 1–100개의 플레이리스트 id여야 합니다.',
@@ -149,24 +150,5 @@ export class CurationFeedAdminController {
     } catch {
       return { success: false, data: [] };
     }
-  }
-
-  /** 제목을 정해 게시한다. body: { title: string } */
-  @Post('playlists/:id/publish')
-  @HttpCode(HttpStatus.OK)
-  async publishWithTitle(
-    @Param('id') id: string,
-    @Body() body: unknown,
-  ): Promise<{ success: boolean }> {
-    const title =
-      body && typeof (body as any).title === 'string'
-        ? ((body as any).title as string).trim()
-        : '';
-    if (!/^[\w-]{1,120}$/.test(id) || !title || title.length > 100)
-      throw new BadRequestException('제목은 1–100자여야 합니다.');
-    const ok = await this.service.publishWithTitle(id, title);
-    if (!ok)
-      throw new BadRequestException('피드 플레이리스트를 찾지 못했습니다.');
-    return { success: true };
   }
 }

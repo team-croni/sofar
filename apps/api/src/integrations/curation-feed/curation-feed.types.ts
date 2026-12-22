@@ -3,7 +3,10 @@
  * 형식 검증은 외부 라이브러리 없이 직접 한다 (틀리면 400).
  */
 
-/** 플레이리스트 분류. 예전 'situation'(상황)은 'theme'(테마)로 합쳤다 */
+/**
+ * 발신자가 보내는 분류. 장부에만 남기고 앱의 노출 위치에는 쓰지 않는다 (모두 공유 플레이리스트가 된다).
+ * 예전 'situation'(상황)은 'theme'으로 합쳤다
+ */
 export type FeedCategory = 'genre' | 'theme';
 
 export interface FeedCategoryEntry {
@@ -21,7 +24,7 @@ export interface FeedSettings {
   requireVerified: boolean;
   /** 자동 발행 후보 (태그 하나 또는 조합). 자동 발행 때 이 중에서 고른다 */
   categories: FeedCategoryEntry[];
-  /** 자동 발행: 매일 정해진 시각에 새 플레이리스트를 만들어 보낸다 (승인 대기로 들어온다) */
+  /** 자동 발행: 매일 정해진 시각에 새 플레이리스트를 만들어 보낸다 (검토 대기로 들어온다) */
   publishEnabled: boolean;
   /** 자동 발행 때 하루에 만드는 편 수 */
   publishPerDay: number;
@@ -252,6 +255,17 @@ export interface FeedSkippedTrack {
   searchQuery: string;
   /** search_unavailable: YouTube 검색이 막혀 찾아보지 못함 (곡 문제가 아님) */
   reason: 'not_matched' | 'duplicate' | 'search_unavailable';
+}
+
+/** 피드로 받은 공유 플레이리스트에 붙는 정보 (관리자 목록에 보여 준다) */
+export interface PlaylistFeedInfo {
+  /** 카테고리 키 (externalId에서 'cf:'를 뗀 것) */
+  key: string;
+  origin: NonNullable<FeedPlaylist['origin']>;
+  concept: string | null;
+  titleSuggestions: string[];
+  /** 영상을 찾지 못해 빠진 곡 */
+  skipped: FeedSkippedTrack[];
 }
 
 export interface FeedAccepted {
