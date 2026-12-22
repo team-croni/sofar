@@ -427,6 +427,24 @@ describe('recommend.engine shelves', () => {
     expect(ids.every((id) => id.startsWith('shared:'))).toBe(true);
   });
 
+  it('shows up to 50 shared playlists without repeats', () => {
+    const shared = (count: number): CandidatePlaylist[] =>
+      Array.from({ length: count }, (_, i) => ({
+        id: `s${i}`,
+        kind: 'shared',
+        title: `공유 ${i}`,
+        createdAt: daysAgo(i),
+        tracks: [t(`Song${i}`, `Artist${i}`)],
+      }));
+    const idsFor = (count: number) =>
+      recommend({ ...shelfInput(), playlists: shared(count) }).shelves.find(
+        (s) => s.id === 'listeners',
+      )?.itemIds || [];
+    expect(new Set(idsFor(39)).size).toBe(39);
+    expect(idsFor(60)).toHaveLength(50);
+    expect(new Set(idsFor(60)).size).toBe(50);
+  });
+
   it('builds an automatic occasion shelf from catalog titles and tag tracks', () => {
     const input = shelfInput({ history, similar });
     const out = recommend({

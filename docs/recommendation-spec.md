@@ -1,7 +1,7 @@
 # 감상 기록 수집 및 개인화 추천 명세서
 
-- **Date**: 2026-12-22
-- **Version**: v1.8.0
+- **Date**: 2026-12-23
+- **Version**: v1.8.1
 - **관련 코드**: `apps/api/src/listening/`, `apps/admin/src/pages/RecommendationPage.jsx`, `apps/web/src/utils/listeningTelemetry.js`, `apps/web/src/components/home/ForYouSection.jsx`
 - **관련 스키마**: [supabase_listening_events.sql](./supabase_listening_events.sql), [supabase_playlist_signals.sql](./supabase_playlist_signals.sql), [supabase_rec_bandit.sql](./supabase_rec_bandit.sql), [supabase_rec_ltr.sql](./supabase_rec_ltr.sql), [supabase_rec_cf.sql](./supabase_rec_cf.sql), [supabase_rec_dashboard.sql](./supabase_rec_dashboard.sql)
 
@@ -128,7 +128,7 @@
   | 4 | 취향 저격 추천 | 밴딧·학습 가중치로 고른 개인화 곡(인기 팔 제외). 카드마다 추천 이유 표시 |
   | 5 | 지금 sofar에서 인기 | 차트 인기곡 중 안 들어 본 곡 |
   | 6–7 | 두 번째 아티스트 / 두 번째 기준 곡 | 1·3과 같은 방식. 앞 목록이 비었을 때만 자리가 남음 |
-  | — | 추천 플레이리스트 (`listeners`) | 공유 플레이리스트. sofar 공식 계정이 만든 것과 리스너가 만든 것을 똑같이 다룹니다. 내 것은 제외. 취향순 앞 8개 → 새로 공유됐거나 최근 좋아요를 받은 것 4개 → 나머지 취향순, 최대 30개. 12개보다 적으면 장르별 인기곡 목록을 취향순으로 뒤에 채워 12개를 맞춥니다. 홈 `플레이리스트` 섹션의 추천 탭에 표시 |
+  | — | 추천 플레이리스트 (`listeners`) | 공유 플레이리스트. sofar 공식 계정이 만든 것과 리스너가 만든 것을 똑같이 다룹니다. 내 것은 제외. 취향순 앞 8개 → 새로 공유됐거나 최근 좋아요를 받은 것 4개 → 나머지 취향순, 최대 50개. 12개보다 적으면 장르별 인기곡 목록을 취향순으로 뒤에 채워 12개를 맞춥니다. 홈 `플레이리스트` 섹션의 추천 탭에 표시 |
 
   - **계절·기념일 자동 목록** (`chart/season.ts`의 `SEASONAL_OCCASIONS`, 한국 시간, 겹치면 기간이 짧은 것 우선)
 
