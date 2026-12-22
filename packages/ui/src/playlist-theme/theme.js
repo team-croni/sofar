@@ -1,7 +1,7 @@
 /**
  * Now Playing 테마 (플레이리스트별 배경 / 파티클 효과) — 웹 앱과 관리자가 함께 쓴다.
  *
- * 저장 형태 (playlists.now_playing_theme · curated_playlists.now_playing_theme JSONB):
+ * 저장 형태 (playlists.now_playing_theme JSONB):
  * {
  *   background: string,      // 배경 이미지 URL ('' = 기본 앨범 커버 블러 배경)
  *   effect: 'none' | 'snow' | 'rain' | 'sakura' | 'fireflies',

@@ -1,5 +1,6 @@
 -- 외부 큐레이션 피드(curation feed) 연동
--- 피드로 받은 플레이리스트는 기존 curated_playlists에 함께 저장하고, 구분(source)·외부 id·리비전을 기록합니다.
+-- 피드로 받은 플레이리스트는 sofar 공식 계정의 공유 플레이리스트(playlists)가 되고,
+-- curated_playlists에는 무엇을 받았는지(구분·외부 id·리비전)만 장부로 남깁니다.
 -- 자동화 설정은 관리자 페이지 "자동화 설정"에서 편집하며 curation_feed_settings 단일 행에 저장합니다.
 -- 선행: supabase_curated_playlists.sql
 
@@ -10,7 +11,8 @@ ALTER TABLE public.curated_playlists
   ADD COLUMN IF NOT EXISTS external_id TEXT;                                -- 피드 externalId (카테고리마다 고정)
 ALTER TABLE public.curated_playlists
   ADD COLUMN IF NOT EXISTS external_revision TEXT;                          -- 곡 목록이 바뀔 때만 바뀌는 값
--- 피드가 마지막으로 보낸 제목·표지. 관리자가 바꿨는지 판단해 갱신 때 관리자 수정을 지키는 데 쓴다.
+-- 만든 플레이리스트(playlistId)와 피드가 마지막으로 보낸 제목·표지, 빠진 곡, 추천 제목.
+-- 제목·표지는 관리자가 바꿨는지 판단해 갱신 때 관리자 수정을 지키는 데 쓴다.
 ALTER TABLE public.curated_playlists
   ADD COLUMN IF NOT EXISTS external_meta JSONB NOT NULL DEFAULT '{}'::jsonb;
 
@@ -69,7 +71,7 @@ ALTER TABLE public.curated_playlists DROP COLUMN IF EXISTS external_dismissed_at
 
 -- 5) 바로 만들기 요청 + 자동 발행 설정 (2026-11-27 추가)
 --    · 관리자가 태그(또는 조합)를 골라 "만들기"를 누르면 요청이 쌓이고, 피드 발신자가 1분 안팎으로 가져가
---      새 플레이리스트 한 편을 만들어 보낸다 (승인 대기로 들어온다).
+--      새 플레이리스트 한 편을 만들어 보낸다 (검토 대기로 들어온다).
 --    · 자동 발행: 매일 정해진 시각에 발신자가 후보(categories) 중에서 골라 새 플레이리스트를 만든다.
 ALTER TABLE public.curation_feed_settings
   ADD COLUMN IF NOT EXISTS publish_enabled BOOLEAN NOT NULL DEFAULT FALSE;
@@ -93,7 +95,7 @@ CREATE TABLE IF NOT EXISTS public.curation_feed_requests (
   category_key TEXT NOT NULL,                                               -- 태그 하나 또는 조합 (genre:hiphop+era:2000s)
   status TEXT NOT NULL DEFAULT 'pending'
     CHECK (status IN ('pending', 'claimed', 'done', 'failed')),            -- 대기 → 발신자가 가져감 → 완료/실패
-  playlist_id TEXT,                                                         -- 완료되면 만들어진 curated_playlists.id
+  playlist_id TEXT,                                                         -- 완료되면 만들어진 playlists.id
   reason TEXT,                                                              -- 실패·미룸 이유
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   claimed_at TIMESTAMPTZ,

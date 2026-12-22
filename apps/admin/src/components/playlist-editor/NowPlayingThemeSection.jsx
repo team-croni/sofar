@@ -18,7 +18,7 @@ import { firstArtworkOf } from './editorUtils';
  * 미리보기는 탭 위쪽에 붙어 있어 아래 설정을 바꾸는 동안에도 보인다.
  */
 export default function NowPlayingThemeSection() {
-  const { formData, handleChange, isReadonly } = usePlaylistEditor();
+  const { formData, handleChange } = usePlaylistEditor();
   const theme = formData.now_playing_theme || normalizeTheme(null);
   const firstTrack = (formData.tracks || [])[0];
   const coverUrl = coverImageSrc(formData.cover) || firstArtworkOf(formData.tracks);
@@ -37,7 +37,7 @@ export default function NowPlayingThemeSection() {
         <NowPlayingThemePreview theme={theme} coverUrl={coverUrl} title={firstTrack?.custom_title || formData.title || ''} />
         <div className="ple-np-summary">
           <span className="ple-muted">{summary.join(' · ')}</span>
-          {hasCustomTheme(theme) && !isReadonly && (
+          {hasCustomTheme(theme) && (
             <button type="button" className="ple-link-btn" onClick={() => handleChange('now_playing_theme', normalizeTheme(null))}>
               <RotateCcw size={12} />
               기본으로
@@ -46,7 +46,7 @@ export default function NowPlayingThemeSection() {
         </div>
       </div>
 
-      <fieldset className="ple-np-controls" disabled={isReadonly}>
+      <fieldset className="ple-np-controls">
         <NowPlayingThemeControls theme={theme} onChange={(next) => handleChange('now_playing_theme', next)} />
       </fieldset>
     </div>

@@ -1575,7 +1575,7 @@ export default function PlaylistManager() {
     ];
   };
 
-  // 상세 화면에서만 쓰는 재생 항목 (내 플레이리스트 · 공유 · 큐레이션 공통)
+  // 상세 화면에서만 쓰는 재생 항목 (내 플레이리스트 · 공유 · 장르 목록 공통)
   const detailPlayOptions = [
     {
       label: '전체 재생',

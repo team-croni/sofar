@@ -23,19 +23,21 @@ import './PlaylistEditorLayout.css';
  * 화면 높이에 맞춰져 페이지 전체가 길게 스크롤되지 않는다 (좁은 화면에서는 한 줄로 쌓인다).
  */
 export default function PlaylistEditorContent() {
-  const { isLoading, isNew, isUserType, isSystem, formData, handleSubmit } = usePlaylistEditor();
+  const { isLoading, isNew, isGenre, formData, handleSubmit } = usePlaylistEditor();
   const [tab, setTab] = useState('info');
 
-  const pageBreadcrumbText = isUserType ? '유저 공유 상세' : isNew ? '큐레이션 생성' : '큐레이션 수정';
-  const activeTab = isNew ? 'new' : isUserType ? 'user_shared' : formData.category || 'all';
+  const pageBreadcrumbText = isGenre ? '장르 차트' : isNew ? '새 플레이리스트' : '플레이리스트 수정';
+  const activeTab = isGenre ? 'genre' : isNew ? 'new' : formData.is_public ? 'shared' : 'review';
 
   const tabs = [
     { id: 'info', label: '기본 정보', icon: <Info size={14} /> },
-    { id: 'cover', label: '커버', icon: <ImageIcon size={14} />, dot: Boolean(formData.cover) },
-    // 시스템 장르 큐레이션은 실시간 차트라 저장하지 않으므로 꾸미기가 없다
-    ...(isSystem
+    // 장르 차트는 자동으로 만들어 저장하지 않으므로 꾸미기가 없다
+    ...(isGenre
       ? []
-      : [{ id: 'theme', label: 'Now Playing', icon: <Wallpaper size={14} />, dot: hasCustomTheme(formData.now_playing_theme) }]),
+      : [
+          { id: 'cover', label: '커버', icon: <ImageIcon size={14} />, dot: Boolean(formData.cover) },
+          { id: 'theme', label: 'Now Playing', icon: <Wallpaper size={14} />, dot: hasCustomTheme(formData.now_playing_theme) },
+        ]),
   ];
 
   return (
@@ -80,7 +82,7 @@ export default function PlaylistEditorContent() {
               >
                 {tab === 'info' && <PlaylistBasicInfoForm />}
                 {tab === 'cover' && <PlaylistCoverPanel />}
-                {tab === 'theme' && !isSystem && <NowPlayingThemeSection />}
+                {tab === 'theme' && <NowPlayingThemeSection />}
               </div>
             </section>
 

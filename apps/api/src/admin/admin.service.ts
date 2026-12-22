@@ -1,6 +1,6 @@
-import { seasonOf } from '../chart/season';
 import {
   BadRequestException,
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
@@ -13,52 +13,51 @@ import {
 } from '../account/avatar-storage';
 import { ChartService, MismatchReport } from '../chart/chart.service';
 import { SearchService } from '../search/search.service';
+import { loadPlaylistFeedInfo } from '../integrations/curation-feed/curation-feed.repository';
+import { PlaylistFeedInfo } from '../integrations/curation-feed/curation-feed.types';
+import {
+  OFFICIAL_HANDLE,
+  officialAccountId,
+  OfficialAccountMissingError,
+} from '../playlists/official-account';
+import {
+  createOfficialPlaylist,
+  deletePlaylists,
+  InvalidTracksError,
+  PlaylistTrackInput,
+  replaceTracks,
+} from '../playlists/playlist-store';
 import { sanitizeNowPlayingTheme } from './now-playing-theme';
 
-export class CuratedTrackDto {
-  id?: string;
-  custom_title: string;
-  custom_artist: string;
-  artwork?: string | null;
-  youtube_video_id?: string;
-  durationSec?: number;
-  searchQuery?: string;
-}
-
-/**
- * 분류: 장르, 테마, 추천('추천' 탭에만 보임).
- * 상황 분류는 테마로 합쳤다. 그 밖의 값은 모두 테마로 저장한다 (예전 'situation' 요청 포함)
- */
-type CuratedCategory = 'theme' | 'genre' | 'recommend';
-function normalizeCategory(category?: string): CuratedCategory {
-  return category === 'genre' || category === 'recommend' ? category : 'theme';
-}
-
-export class CuratedPlaylistDto {
-  id?: string;
-  category: CuratedCategory;
-  /** 장르·테마 플레이리스트를 홈 '추천' 탭에도 보여 줄지 (분류가 추천이면 의미 없음) */
-  show_in_recommend?: boolean;
-  category_label?: string;
+/** 장르별 인기곡 목록 (차트로 자동으로 만들어 관리자는 보기만 한다) */
+export interface GenrePlaylistDto {
+  id: string;
   title: string;
-  subtitle?: string;
-  cover?: string;
-  tag?: string;
-  author?: string;
-  display_order?: number;
-  is_active?: boolean;
-  is_system?: boolean;
-  tracks?: CuratedTrackDto[];
-  /** 'admin' | 'curation_feed' (외부 큐레이션 피드로 받은 플레이리스트) */
-  source?: string;
-  /** 계절·기념일 노출 기간 (매년 반복, 'MM-DD'). 둘 다 있어야 기간으로 본다. 빈 값이면 항상 노출 */
-  season_start?: string | null;
-  season_end?: string | null;
-  external_id?: string | null;
-  external_revision?: string | null;
-  /** Now Playing 테마 (배경·효과). null이면 기본 화면 */
-  now_playing_theme?: Record<string, unknown> | null;
+  subtitle: string;
+  cover: string;
+  tracks: Array<{
+    id?: string;
+    custom_title: string;
+    custom_artist: string;
+    artwork?: string | null;
+    youtube_video_id?: string;
+    durationSec?: number;
+  }>;
 }
+
+/** 관리자가 보내는 플레이리스트 값 */
+export interface PlaylistInput {
+  title?: string;
+  cover_url?: string;
+  is_public?: boolean;
+  now_playing_theme?: Record<string, unknown> | null;
+  /** 운영 계정·sofar 공식 계정의 플레이리스트만 바꿀 수 있다 */
+  tracks?: PlaylistTrackInput[];
+}
+
+const MAX_TITLE = 100;
+const PLAYLIST_COLUMNS =
+  'id,user_id,title,cover_url,is_public,created_at,author,tracks(id,custom_title,custom_artist,youtube_video_id,sequence)';
 
 /**
  * 사용자 표시 이름: 앱과 같은 우선순위 (사용자가 정한 닉네임 → 계정 이름 → 이메일 앞부분).
@@ -117,335 +116,29 @@ export class AdminService {
     };
   }
 
-  /** 시스템 기본 8대 장르 큐레이션 목록 추출 */
-  private async getSystemGenrePlaylists(): Promise<CuratedPlaylistDto[]> {
+  /** 장르별 인기곡 목록 (차트에서 자동 생성) */
+  async listGenrePlaylists(): Promise<GenrePlaylistDto[]> {
     try {
-      const allCategories =
-        await this.chartService.getCuratedCategoryPlaylists();
-      return allCategories
-        .filter((cat) => cat.id && cat.id.startsWith('cat-'))
-        .map((cat, idx) => ({
-          id: cat.id,
-          category: 'genre' as const,
-          category_label: cat.categoryLabel || '장르별',
-          title: cat.title,
-          subtitle: cat.subtitle || '실시간 음원 차트 자동 연동 (50곡)',
-          cover: cat.cover || cat.tracks?.[0]?.artwork || '',
-          tag: cat.tag || cat.title,
-          author: cat.author || 'sofar',
-          display_order: idx - 100, // 시스템 기본 큐레이션은 상단 배치
-          is_active: true,
-          is_system: true,
-          tracks: (cat.tracks || []).map((t) => ({
-            id: t.id,
-            custom_title: t.custom_title,
-            custom_artist: t.custom_artist,
-            artwork: t.artwork,
-            youtube_video_id: t.youtube_video_id,
-            durationSec: t.durationSec,
-            searchQuery: t.searchQuery,
-          })),
-        }));
+      const genres = await this.chartService.getGenrePlaylists();
+      return genres.map((g) => ({
+        id: g.id,
+        title: g.title,
+        subtitle: g.subtitle,
+        cover: g.cover || g.tracks[0]?.artwork || '',
+        tracks: g.tracks.map((t) => ({
+          id: t.id,
+          custom_title: t.custom_title,
+          custom_artist: t.custom_artist,
+          artwork: t.artwork,
+          youtube_video_id: t.youtube_video_id,
+          durationSec: t.durationSec,
+        })),
+      }));
     } catch (err: any) {
       this.logger.warn(
-        `[Admin] Failed to load system genre playlists: ${err?.message || err}`,
+        `[Admin] Failed to load genre playlists: ${err?.message || err}`,
       );
       return [];
-    }
-  }
-
-  /** 전체 큐레이션 플레이리스트 목록 조회 (시스템 기본 장르 + 커스텀 DB 큐레이션 병합) */
-  async listPlaylists(): Promise<CuratedPlaylistDto[]> {
-    const { url } = this.getSupabaseConfig();
-    const headers = this.getHeaders();
-
-    let dbPlaylists: CuratedPlaylistDto[] = [];
-
-    if (url && headers.apikey) {
-      try {
-        const response = await fetch(
-          `${url}/rest/v1/curated_playlists?order=display_order.asc,created_at.desc&select=*`,
-          { headers },
-        );
-
-        if (response.ok) {
-          dbPlaylists = await response.json();
-        } else {
-          const errText = await response.text();
-          this.logger.warn(
-            `[Admin] List playlists failed: ${response.status} ${errText}`,
-          );
-        }
-      } catch (error: any) {
-        this.logger.error(
-          `[Admin] List playlists error: ${error?.message || error}`,
-        );
-      }
-    }
-
-    const systemGenrePlaylists = await this.getSystemGenrePlaylists();
-    return [
-      ...systemGenrePlaylists,
-      ...dbPlaylists.map((row) => ({
-        ...row,
-        category: normalizeCategory(row.category),
-      })),
-    ];
-  }
-
-  /** 단일 플레이리스트 상세 조회 */
-  async getPlaylist(id: string): Promise<CuratedPlaylistDto | null> {
-    if (id && id.startsWith('cat-')) {
-      const systemGenres = await this.getSystemGenrePlaylists();
-      const found = systemGenres.find((g) => g.id === id);
-      if (found) return found;
-    }
-
-    const { url } = this.getSupabaseConfig();
-    const headers = this.getHeaders();
-
-    try {
-      const response = await fetch(
-        `${url}/rest/v1/curated_playlists?id=eq.${encodeURIComponent(id)}&select=*`,
-        { headers },
-      );
-
-      if (!response.ok) {
-        this.logger.warn(`[Admin] Get playlist failed: ${response.status}`);
-        return null;
-      }
-
-      const rows = await response.json();
-      if (!rows || rows.length === 0) return null;
-      return { ...rows[0], category: normalizeCategory(rows[0].category) };
-    } catch (error: any) {
-      this.logger.error(
-        `[Admin] Get playlist error: ${error?.message || error}`,
-      );
-      return null;
-    }
-  }
-
-  /** 신규 플레이리스트 생성 */
-  async createPlaylist(
-    data: CuratedPlaylistDto,
-  ): Promise<CuratedPlaylistDto | null> {
-    const { url } = this.getSupabaseConfig();
-    const headers = this.getHeaders();
-
-    // ID가 없으면 자동 생성
-    const rawId = data.id && data.id.trim() ? data.id.trim() : '';
-    const category = normalizeCategory(data.category);
-    const id = rawId || `sofar-${category}-${Date.now()}`;
-    const now = new Date().toISOString();
-
-    const body = {
-      id,
-      category,
-      category_label: data.category_label || 'sofar',
-      title: data.title,
-      subtitle: data.subtitle || '',
-      cover: data.cover || '',
-      tag: data.tag || '',
-      author: data.author || 'sofar',
-      display_order: data.display_order ?? 0,
-      is_active: data.is_active ?? false,
-      tracks: data.tracks || [],
-      created_at: now,
-      updated_at: now,
-    };
-    // 기본 테마면 열을 보내지 않는다 (마이그레이션 전 DB에서도 만들 수 있게)
-    const theme = sanitizeNowPlayingTheme(data.now_playing_theme);
-    if (theme) (body as Record<string, unknown>).now_playing_theme = theme;
-    // '추천 탭에도 노출'도 켰을 때만 보낸다 (열을 추가하기 전 DB에서도 만들 수 있게)
-    if (data.show_in_recommend && category !== 'recommend') {
-      (body as Record<string, unknown>).show_in_recommend = true;
-    }
-    // 노출 기간도 정했을 때만 보낸다 (기간 열을 추가하기 전 DB에서도 만들 수 있게)
-    const season = seasonOf(data.season_start, data.season_end);
-    if (season) {
-      Object.assign(body, {
-        season_start: season.start,
-        season_end: season.end,
-      });
-    }
-
-    try {
-      this.logger.log(
-        `[Admin] Sending create request to Supabase: ${id} (${data.title})`,
-      );
-      const response = await fetch(`${url}/rest/v1/curated_playlists`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-      });
-
-      if (!response.ok) {
-        const errText = await response.text();
-        this.logger.error(
-          `[Admin] Create playlist failed: HTTP ${response.status} - ${errText}`,
-        );
-        throw new Error(`Supabase HTTP ${response.status}: ${errText}`);
-      }
-
-      const rows = await response.json();
-      return rows?.[0] || null;
-    } catch (error: any) {
-      this.logger.error(
-        `[Admin] Create playlist exception: ${error?.message || error}`,
-      );
-      throw error;
-    }
-  }
-
-  /** 플레이리스트 수정 */
-  async updatePlaylist(
-    id: string,
-    data: Partial<CuratedPlaylistDto>,
-  ): Promise<CuratedPlaylistDto | null> {
-    if (id && id.startsWith('cat-')) {
-      throw new Error(
-        '시스템 기본 장르 큐레이션은 실시간 차트와 연동되어 직접 수정할 수 없습니다.',
-      );
-    }
-
-    const { url } = this.getSupabaseConfig();
-    const headers = this.getHeaders();
-
-    const body: Record<string, unknown> = {
-      updated_at: new Date().toISOString(),
-    };
-
-    if (data.category !== undefined)
-      body.category = normalizeCategory(data.category);
-    // 분류가 추천이면 이미 추천 탭에만 보이므로 끈다
-    if (data.show_in_recommend !== undefined)
-      body.show_in_recommend =
-        data.show_in_recommend === true && body.category !== 'recommend';
-    // 노출 기간: 둘 다 맞는 형식이면 저장, 하나라도 비었거나 틀리면 기간을 지운다 (항상 노출)
-    if (data.season_start !== undefined || data.season_end !== undefined) {
-      const season = seasonOf(data.season_start, data.season_end);
-      body.season_start = season?.start ?? null;
-      body.season_end = season?.end ?? null;
-    }
-    if (data.category_label !== undefined)
-      body.category_label = data.category_label;
-    if (data.title !== undefined) body.title = data.title;
-    if (data.subtitle !== undefined) body.subtitle = data.subtitle;
-    if (data.cover !== undefined) body.cover = data.cover;
-    if (data.tag !== undefined) body.tag = data.tag;
-    if (data.author !== undefined) body.author = data.author;
-    if (data.display_order !== undefined)
-      body.display_order = data.display_order;
-    if (data.is_active !== undefined) body.is_active = data.is_active;
-    if (data.tracks !== undefined) body.tracks = data.tracks;
-    if (data.now_playing_theme !== undefined) {
-      const theme = sanitizeNowPlayingTheme(data.now_playing_theme);
-      if (theme !== undefined) body.now_playing_theme = theme;
-    }
-
-    try {
-      const response = await fetch(
-        `${url}/rest/v1/curated_playlists?id=eq.${encodeURIComponent(id)}`,
-        {
-          method: 'PATCH',
-          headers,
-          body: JSON.stringify(body),
-        },
-      );
-
-      if (!response.ok) {
-        const errText = await response.text();
-        this.logger.warn(
-          `[Admin] Update playlist failed: ${response.status} ${errText}`,
-        );
-        return null;
-      }
-
-      const rows = await response.json();
-      if (!rows || rows.length === 0) {
-        throw new NotFoundException(`Playlist not found: ${id}`);
-      }
-      return rows[0];
-    } catch (error: any) {
-      if (error instanceof NotFoundException) throw error;
-      this.logger.error(
-        `[Admin] Update playlist error: ${error?.message || error}`,
-      );
-      return null;
-    }
-  }
-
-  /** 플레이리스트 삭제 */
-  async deletePlaylist(id: string): Promise<boolean> {
-    if (id && id.startsWith('cat-')) {
-      throw new Error('시스템 기본 장르 큐레이션은 삭제할 수 없습니다.');
-    }
-
-    const { url } = this.getSupabaseConfig();
-    const headers = this.getHeaders();
-
-    try {
-      const response = await fetch(
-        `${url}/rest/v1/curated_playlists?id=eq.${encodeURIComponent(id)}`,
-        {
-          method: 'DELETE',
-          headers,
-        },
-      );
-
-      if (!response.ok) {
-        const errText = await response.text();
-        this.logger.warn(
-          `[Admin] Delete playlist failed: ${response.status} ${errText}`,
-        );
-        return false;
-      }
-
-      this.logger.log(`[Admin] Deleted playlist: ${id}`);
-      return true;
-    } catch (error: any) {
-      this.logger.error(
-        `[Admin] Delete playlist error: ${error?.message || error}`,
-      );
-      return false;
-    }
-  }
-
-  /** 플레이리스트 노출 순서 일괄 변경 */
-  async reorderPlaylists(orderedIds: string[]): Promise<boolean> {
-    const { url } = this.getSupabaseConfig();
-    const headers = this.getHeaders();
-
-    try {
-      // 각 ID에 대해 display_order를 인덱스 순서로 업데이트
-      const updates = orderedIds.map((id, index) =>
-        fetch(
-          `${url}/rest/v1/curated_playlists?id=eq.${encodeURIComponent(id)}`,
-          {
-            method: 'PATCH',
-            headers: { ...headers, Prefer: 'return=minimal' },
-            body: JSON.stringify({
-              display_order: index,
-              updated_at: new Date().toISOString(),
-            }),
-          },
-        ),
-      );
-
-      const results = await Promise.all(updates);
-      const allOk = results.every((r) => r.ok);
-
-      if (!allOk) {
-        this.logger.warn('[Admin] Some reorder updates failed.');
-      }
-
-      return allOk;
-    } catch (error: any) {
-      this.logger.error(
-        `[Admin] Reorder playlists error: ${error?.message || error}`,
-      );
-      return false;
     }
   }
 
@@ -507,194 +200,169 @@ export class AdminService {
     return userMap;
   }
 
+  /** 관리자 화면이 쓰는 모양으로 바꾼다 (목록·상세 공통) */
+  private toAdminPlaylist(
+    pl: any,
+    users: Map<string, UserIdentity>,
+    feed: Map<string, PlaylistFeedInfo>,
+  ) {
+    const owner = pl.user_id ? users.get(pl.user_id) : undefined;
+    const nickname = owner?.nickname || null;
+    const author =
+      pl.author ||
+      nickname ||
+      (pl.user_id ? `유저 (${pl.user_id.substring(0, 6)})` : '공유 사용자');
+    const isPublic = pl.is_public !== false;
+    return {
+      ...pl,
+      tracks: (pl.tracks || [])
+        .slice()
+        .sort((a: any, b: any) => (a.sequence ?? 0) - (b.sequence ?? 0)),
+      cover: pl.cover_url || null,
+      is_public: isPublic,
+      author,
+      owner_nickname: nickname || author,
+      owner_handle: owner?.handle || null,
+      /** 운영 계정 (sofar 공식 계정 포함): 비공개여도 검토 대기에 보이고, 수록곡을 고칠 수 있다 */
+      owner_managed: owner?.managed === true,
+      owner_official: owner?.handle === OFFICIAL_HANDLE,
+      /** 외부 피드로 받은 것이면 만들 때의 정보 */
+      feed: feed.get(pl.id) ?? null,
+    };
+  }
+
   /**
-   * 공유 플레이리스트 목록 조회: 공개된 유저 플레이리스트 + 운영 계정의 비공개 플레이리스트(검토 대기).
+   * 공유 플레이리스트 목록: 공개된 플레이리스트 + 운영 계정의 비공개 플레이리스트(검토 대기).
    * 일반 유저의 비공개 플레이리스트는 내려 주지 않는다.
    */
   async listUserPlaylists(): Promise<any[]> {
-    const { url } = this.getSupabaseConfig();
-    const headers = this.getHeaders();
-    const usersMap = await this.getUsersMap();
-
-    try {
-      let rawPlaylists: any[] = [];
-      const select =
-        'id,user_id,title,cover_url,is_public,created_at,author,tracks(id,custom_title,custom_artist,youtube_video_id,sequence)';
-      const managedIds = [...usersMap.entries()]
-        .filter(([, u]) => u.managed)
-        .map(([id]) => id);
-      const filter = managedIds.length
-        ? `or=(is_public.eq.true,and(is_public.eq.false,user_id.in.(${managedIds.join(',')})))`
-        : 'is_public=eq.true';
-      const response = await fetch(
-        `${url}/rest/v1/playlists?${filter}&order=created_at.desc&select=${select}`,
-        { headers },
-      );
-
-      if (response.ok) {
-        rawPlaylists = await response.json();
-      }
-
-      return rawPlaylists.map((pl: any) => {
-        const owner = pl.user_id ? usersMap.get(pl.user_id) : undefined;
-        const userNickname = owner?.nickname || null;
-        const author =
-          pl.author ||
-          userNickname ||
-          (pl.user_id ? `유저 (${pl.user_id.substring(0, 6)})` : '공유 사용자');
-        const cover = pl.cover || pl.cover_url || null;
-        return {
-          ...pl,
-          cover,
-          cover_url: cover,
-          is_public: pl.is_public !== false,
-          // 유저 플레이리스트의 노출은 is_public이 정한다 (is_active 열은 기본값 true라 비공개여도 true일 수 있다)
-          is_active: pl.is_public !== false && pl.is_active !== false,
-          author,
-          user_nickname: userNickname || author,
-          owner_nickname: userNickname || author,
-          owner_handle: owner?.handle || null,
-          owner_managed: owner?.managed === true,
-        };
-      });
-    } catch (error: any) {
-      this.logger.error(
-        `[Admin] List user playlists error: ${error?.message || error}`,
-      );
+    const [users, feed] = await Promise.all([
+      this.getUsersMap(),
+      loadPlaylistFeedInfo(),
+    ]);
+    const managedIds = [...users.entries()]
+      .filter(([, u]) => u.managed)
+      .map(([id]) => id);
+    const filter = managedIds.length
+      ? `or=(is_public.eq.true,and(is_public.eq.false,user_id.in.(${managedIds.join(',')})))`
+      : 'is_public=eq.true';
+    const res = await supabaseRest<any[]>(
+      `playlists?${filter}&order=created_at.desc&select=${PLAYLIST_COLUMNS}`,
+    );
+    if (!res.ok) {
+      this.logger.error(`[Admin] List playlists failed: ${res.error}`);
       return [];
     }
+    return (res.data || []).map((pl) => this.toAdminPlaylist(pl, users, feed));
   }
 
-  /** 단일 유저 플레이리스트 상세 조회 */
+  /** 공유 플레이리스트 상세 (목록에 보이는 것만) */
   async getUserPlaylist(id: string): Promise<any | null> {
-    const { url } = this.getSupabaseConfig();
-    const headers = this.getHeaders();
-    const usersMap = await this.getUsersMap();
-
-    try {
-      let pl: any = null;
-      // now_playing_theme 열이 없는 DB에서도 읽히도록 실패하면 그 열을 빼고 다시 읽는다
-      const base =
-        'id,user_id,title,cover_url,is_public,created_at,author,tracks(id,custom_title,custom_artist,youtube_video_id,sequence)';
-      for (const select of [`${base},now_playing_theme`, base]) {
-        const response = await fetch(
-          `${url}/rest/v1/playlists?id=eq.${encodeURIComponent(id)}&select=${select}`,
-          { headers },
-        );
-        if (response.ok) {
-          const rows = await response.json();
-          if (rows && rows.length > 0) pl = rows[0];
-          break;
-        }
-      }
-
-      if (!pl) return null;
-
-      const owner = pl.user_id ? usersMap.get(pl.user_id) : undefined;
-      const userNickname = owner?.nickname || null;
-      const author =
-        pl.author ||
-        userNickname ||
-        (pl.user_id ? `유저 (${pl.user_id.substring(0, 6)})` : '공유 사용자');
-      const cover = pl.cover || pl.cover_url || null;
-      return {
-        ...pl,
-        cover,
-        cover_url: cover,
-        is_public: pl.is_public !== false,
-        // 유저 플레이리스트의 노출은 is_public이 정한다 (is_active 열은 기본값 true라 비공개여도 true일 수 있다)
-        is_active: pl.is_public !== false && pl.is_active !== false,
-        author,
-        user_nickname: userNickname || author,
-        owner_nickname: userNickname || author,
-        owner_handle: owner?.handle || null,
-        owner_managed: owner?.managed === true,
-      };
-    } catch (error: any) {
-      this.logger.error(
-        `[Admin] Get user playlist error: ${error?.message || error}`,
+    const load = (columns: string) =>
+      supabaseRest<any[]>(
+        `playlists?id=eq.${encodeURIComponent(id)}&select=${columns}`,
       );
-      return null;
+    let res = await load(`${PLAYLIST_COLUMNS},now_playing_theme`);
+    // now_playing_theme 열이 없는 DB(SQL 실행 전)에서는 그 열만 빼고 읽는다
+    if (!res.ok) res = await load(PLAYLIST_COLUMNS);
+    const row = res.data?.[0];
+    if (!row) return null;
+    const [users, feed] = await Promise.all([
+      this.getUsersMap(),
+      loadPlaylistFeedInfo(),
+    ]);
+    return this.toAdminPlaylist(row, users, feed);
+  }
+
+  private cleanTitle(title: unknown): string {
+    const clean = typeof title === 'string' ? title.trim() : '';
+    if (!clean || clean.length > MAX_TITLE)
+      throw new BadRequestException(`제목은 1–${MAX_TITLE}자여야 합니다.`);
+    return clean;
+  }
+
+  /** sofar 공식 계정으로 플레이리스트를 만든다. 공개하라고 하지 않으면 비공개(검토 대기)로 둔다 */
+  async createPlaylist(data: PlaylistInput): Promise<{ id: string }> {
+    const title = this.cleanTitle(data.title);
+    try {
+      const id = await createOfficialPlaylist({
+        title,
+        cover: data.cover_url,
+        isPublic: data.is_public === true,
+        tracks: data.tracks || [],
+        nowPlayingTheme: sanitizeNowPlayingTheme(data.now_playing_theme),
+      });
+      this.logger.log(`[Admin] Created playlist: ${id} (${title})`);
+      return { id };
+    } catch (e: any) {
+      throw this.storeError(e, '플레이리스트를 만들지 못했습니다.');
     }
   }
 
-  /** 유저 플레이리스트 수정 (노출 여부, 공개 여부, 제목 등) */
-  async updateUserPlaylist(
-    id: string,
-    data: Partial<{
-      title: string;
-      is_public: boolean;
-      is_active: boolean;
-      cover_url: string;
-      now_playing_theme: Record<string, unknown> | null;
-    }>,
-  ): Promise<any | null> {
-    const { url } = this.getSupabaseConfig();
-    const headers = this.getHeaders();
+  /** 저장 실패를 관리자에게 보여 줄 오류로 바꾼다 */
+  private storeError(e: any, message: string) {
+    if (e instanceof HttpException) return e;
+    if (
+      e instanceof InvalidTracksError ||
+      e instanceof OfficialAccountMissingError
+    )
+      return new BadRequestException(e.message);
+    this.logger.error(`[Admin] ${message} ${e?.message || e}`);
+    return new ServiceUnavailableException(message);
+  }
+
+  /** 공유 플레이리스트 수정 (제목·표지·공개 여부·테마, 운영 계정 것은 수록곡도) */
+  async updateUserPlaylist(id: string, data: PlaylistInput): Promise<any> {
+    const patch: Record<string, unknown> = {};
+    if (data.title !== undefined) patch.title = this.cleanTitle(data.title);
+    if (data.cover_url !== undefined) patch.cover_url = data.cover_url || null;
+    if (data.is_public !== undefined) patch.is_public = data.is_public === true;
+    if (data.now_playing_theme !== undefined) {
+      const theme = sanitizeNowPlayingTheme(data.now_playing_theme);
+      if (theme !== undefined) patch.now_playing_theme = theme;
+    }
 
     try {
-      const updatePayload: Record<string, any> = {};
-      if (data.title !== undefined) updatePayload.title = data.title;
-      if (data.cover_url !== undefined)
-        updatePayload.cover_url = data.cover_url;
-      if (data.now_playing_theme !== undefined) {
-        const theme = sanitizeNowPlayingTheme(data.now_playing_theme);
-        if (theme !== undefined) updatePayload.now_playing_theme = theme;
+      if (data.tracks !== undefined) {
+        const owner = await supabaseRest<Array<{ user_id: string }>>(
+          `playlists?id=eq.${encodeURIComponent(id)}&select=user_id`,
+        );
+        const userId = owner.data?.[0]?.user_id;
+        if (!userId)
+          throw new NotFoundException('플레이리스트를 찾을 수 없습니다.');
+        const users = await this.getUsersMap();
+        if (!users.get(userId)?.managed)
+          throw new BadRequestException(
+            '리스너가 만든 플레이리스트의 수록곡은 바꿀 수 없습니다.',
+          );
+        // 곡을 먼저 저장한다: 곡 저장에 실패한 채로 공개되지 않게
+        await replaceTracks(id, data.tracks);
       }
-
-      // 유저 플레이리스트 노출 상태의 DB 컬럼은 is_public 이 기본값
-      if (data.is_public !== undefined) {
-        updatePayload.is_public = data.is_public;
-      } else if (data.is_active !== undefined) {
-        updatePayload.is_public = data.is_active;
-      }
-
-      const response = await fetch(
-        `${url}/rest/v1/playlists?id=eq.${encodeURIComponent(id)}`,
+      if (Object.keys(patch).length === 0) return { id };
+      const res = await supabaseRest<any[]>(
+        `playlists?id=eq.${encodeURIComponent(id)}`,
         {
           method: 'PATCH',
-          headers,
-          body: JSON.stringify(updatePayload),
+          headers: { Prefer: 'return=representation' },
+          body: JSON.stringify(patch),
         },
       );
-
-      if (!response.ok) {
-        const errText = await response.text();
-        this.logger.warn(
-          `[Admin] Update user playlist failed: ${response.status} ${errText}`,
-        );
-        return null;
-      }
-
-      const rows = await response.json();
-      return rows && rows.length > 0 ? rows[0] : null;
-    } catch (error: any) {
-      this.logger.error(
-        `[Admin] Update user playlist error: ${error?.message || error}`,
-      );
-      return null;
+      if (!res.ok) throw new Error(res.error);
+      if (!res.data?.[0])
+        throw new NotFoundException('플레이리스트를 찾을 수 없습니다.');
+      return res.data[0];
+    } catch (e: any) {
+      throw this.storeError(e, '플레이리스트를 저장하지 못했습니다.');
     }
   }
 
-  /** 유저 플레이리스트 삭제 */
+  /** 공유 플레이리스트 삭제 */
   async deleteUserPlaylist(id: string): Promise<boolean> {
-    const { url } = this.getSupabaseConfig();
-    const headers = this.getHeaders();
-
     try {
-      await fetch(
-        `${url}/rest/v1/tracks?playlist_id=eq.${encodeURIComponent(id)}`,
-        { method: 'DELETE', headers },
-      );
-      const response = await fetch(
-        `${url}/rest/v1/playlists?id=eq.${encodeURIComponent(id)}`,
-        { method: 'DELETE', headers },
-      );
-
-      return response.ok;
+      return (await deletePlaylists([id])).length > 0;
     } catch (error: any) {
       this.logger.error(
-        `[Admin] Delete user playlist error: ${error?.message || error}`,
+        `[Admin] Delete playlist error: ${error?.message || error}`,
       );
       return false;
     }
@@ -709,13 +377,13 @@ export class AdminService {
   }> {
     try {
       const [
-        curatedPlaylists,
+        genrePlaylists,
         userPlaylists,
         users,
         mismatchTracks,
         dailyTopSongs,
       ] = await Promise.all([
-        this.listPlaylists(),
+        this.listGenrePlaylists(),
         this.listUserPlaylists(),
         this.listUsers(),
         this.chartService.getMismatchReports(20),
@@ -730,7 +398,7 @@ export class AdminService {
 
       const [dailyTopPlaylists, marketingMetrics] = await Promise.all([
         this.chartService.getDailyTopPlaylists(
-          curatedPlaylists,
+          genrePlaylists,
           userPlaylists,
           5,
         ),
@@ -1076,6 +744,7 @@ export class AdminService {
   async resetHandle(
     id: string,
   ): Promise<{ handle: string; previous: string | null }> {
+    await this.assertNotOfficial(id);
     const res = await supabaseRest<{
       ok: boolean;
       reason?: string;
@@ -1138,8 +807,17 @@ export class AdminService {
     return { removedFiles };
   }
 
+  /** sofar 공식 계정은 지우거나 핸들을 바꾸면 sofar 플레이리스트가 모두 사라지므로 막는다 */
+  private async assertNotOfficial(id: string): Promise<void> {
+    if ((await officialAccountId().catch(() => null)) === id)
+      throw new BadRequestException(
+        'sofar 공식 계정은 삭제하거나 핸들을 바꿀 수 없습니다.',
+      );
+  }
+
   /** 사용자 삭제 */
   async deleteUser(id: string): Promise<boolean> {
+    await this.assertNotOfficial(id);
     const { url } = this.getSupabaseConfig();
     const headers = this.getHeaders();
 

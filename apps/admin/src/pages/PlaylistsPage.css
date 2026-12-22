@@ -1,5 +1,4 @@
-/* ── Curations Page & Playlist Editor Styles ── */
-
+/* ── Playlists Page & Playlist Editor Styles ── */
 
 .curation-toolbar,
 .editor-header-bar {
@@ -55,18 +54,6 @@
   color: var(--text-secondary);
   cursor: pointer;
   transition: var(--transition-fast);
-}
-
-.admin-tab-btn.share {
-  color: rgb(211, 180, 239);
-}
-
-.admin-tab-btn.share:hover {
-  color: rgb(211, 180, 239) !important;
-}
-
-.admin-tab-btn.share.active {
-  color: rgb(211, 180, 239);
 }
 
 .admin-tab-btn.active {
@@ -205,20 +192,6 @@
 .status-badge.inactive:hover {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-secondary);
-}
-
-.order-btn-group {
-  display: inline-flex;
-  align-items: center;
-}
-
-.order-btn {
-  width: 26px;
-  height: 26px;
-  min-width: 26px;
-  min-height: 26px;
-  padding: 0 !important;
-  border-radius: 50% !important;
 }
 
 .action-row {
@@ -735,14 +708,9 @@
   text-align: right;
 }
 
-.col-order {
+.col-order,
+.col-select {
   width: 80px;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.col-category {
-  width: 130px;
   text-align: center;
   white-space: nowrap;
 }
@@ -761,7 +729,7 @@
 }
 
 .col-author {
-  width: 130px;
+  width: 160px;
   text-align: center;
   white-space: nowrap;
 }
@@ -844,10 +812,6 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-}
-
-.tab-highlight {
-  color: var(--primary-warm);
 }
 
 /* ── Admin Playlist Editor Refactored Component CSS ── */
@@ -990,134 +954,6 @@
   margin-top: 1.25rem;
 }
 
-.picker-tabs-row {
-  display: flex;
-  gap: 1.25rem;
-  border-bottom: 1px solid var(--border-cozy);
-  margin-bottom: 1.25rem;
-}
-
-.picker-tab-btn {
-  padding: 0.75rem 0.25rem;
-  background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.picker-tab-btn:hover {
-  color: var(--text-primary);
-}
-
-.picker-tab-btn.active {
-  color: var(--primary-warm);
-  border-bottom: 2px solid var(--primary-warm);
-  font-weight: 600;
-}
-
-.picker-section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 0.75rem;
-}
-
-.picker-section-caption {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.picker-scroll-list {
-  max-height: 360px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-}
-
-.picker-scroll-list-sm {
-  max-height: 280px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-}
-
-.picker-track-card {
-  display: flex;
-  align-items: center;
-  gap: 0.85rem;
-  padding: 0.65rem 0.85rem;
-  border-radius: 10px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  user-select: none;
-}
-
-.picker-track-card:hover {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.1);
-}
-
-.picker-track-card.is-selected {
-  background: rgba(var(--primary-warm-rgb), 0.08);
-  border-color: var(--primary-warm);
-}
-
-.picker-track-cover {
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.05);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.picker-track-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.picker-track-info {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  min-width: 0;
-  flex: 1;
-  text-align: left;
-}
-
-.picker-track-title {
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--text-active, #ffffff);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.picker-track-artist {
-  font-size: 0.8rem;
-  color: var(--text-muted, #909294);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.picker-select-box-wrapper {
-  margin-bottom: 1rem;
-  text-align: left;
-}
-
 .picker-select-label-text {
   font-size: 12px;
   color: var(--text-secondary);
@@ -1236,17 +1072,7 @@
   border: none;
 }
 
-/* ── System Auto Curation Row & Badges ── */
-.system-curation-row {
-  background: rgba(var(--primary-warm-rgb), 0.02) !important;
-}
-
-.system-fixed-tag {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
+/* ── Playlist Row Badges ── */
 
 .playlist-title-header-row {
   display: flex;
@@ -1258,15 +1084,6 @@
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.4; transform: scale(0.85); }
 }
-
-.badge-system-auto {
-  background-color: transparent !important;
-  border-color: transparent !important;
-  color: var(--primary-warm) !important;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
 
 /* 외부 큐레이션 피드 */
 .status-badge.pending {
@@ -1316,45 +1133,11 @@
   vertical-align: middle;
 }
 
-/* 검토 대기: sofar 큐레이션 / 운영 계정 플레이리스트 묶음 */
-.review-section + .review-section {
-  margin-top: 1.75rem;
-}
-
-.review-section-title {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  margin: 0 0 0.6rem;
-  color: var(--text-primary);
-  font-size: 0.9rem;
-  font-weight: 600;
-}
-
-.review-section-count {
-  color: var(--text-tertiary, var(--text-secondary));
-  font-size: 0.78rem;
-  font-weight: 500;
-}
-
-.review-section-desc {
-  margin: -0.2rem 0 0.7rem;
-  color: var(--text-secondary);
-  font-size: 0.76rem;
-}
-
 .admin-category-tabs {
   align-items: center;
 }
 
-.admin-tab-divider {
-  width: 1px;
-  height: 18px;
-  margin: 0 0.35rem;
-  background: var(--border-cozy);
-}
-
-/* 승인 대기 표시 (탭·사이드바·안내 공용) */
+/* 검토 대기 표시 (탭·사이드바·안내 공용) */
 .pending-dot {
   width: 5px;
   height: 5px;
@@ -1362,19 +1145,6 @@
   background: var(--primary-warm);
   box-shadow: 0 0 0 2px rgba(var(--primary-warm-rgb), 0.18);
   flex-shrink: 0;
-}
-
-.feed-pending-notice {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  margin-bottom: 1rem;
-  padding: 0.7rem 1rem;
-  border-radius: 10px;
-  background: rgba(var(--primary-warm-rgb), 0.08);
-  color: var(--text-secondary);
-  font-size: 0.78rem;
-  line-height: 1.5;
 }
 
 /* 플레이리스트 칸을 누르면 곡 목록 미리보기 */
@@ -1410,10 +1180,6 @@
 }
 
 /* 외부 피드: 일괄 처리 */
-.feed-pending-notice .feed-notice-action {
-  margin-left: auto;
-  flex-shrink: 0;
-}
 
 .feed-bulk-bar {
   display: flex;
@@ -1465,7 +1231,7 @@
   color: var(--text-secondary);
 }
 
-/* 앱에 보이게 하는 동작(노출하기·공개하기·게시하기)은 포인트 색, 숨기기는 회색 */
+/* 앱에 보이게 하는 동작(공개하기)은 포인트 색, 숨기기는 회색 */
 .exposure-action.is-positive {
   color: var(--primary-warm);
   font-weight: 600;

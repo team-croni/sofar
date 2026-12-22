@@ -910,6 +910,7 @@ export class ListeningService {
       cover_url?: string;
       user_id?: string;
       created_at?: string;
+      now_playing_theme?: Record<string, unknown> | null;
       tracks?: Array<{
         id: string;
         youtube_video_id?: string;
@@ -918,10 +919,15 @@ export class ListeningService {
         sequence?: number;
       }>;
     };
-    const rows = await this.rest<Row[]>(
-      `playlists?is_public=eq.true&select=id,title,author,cover_url,user_id,created_at,` +
-        `tracks(id,youtube_video_id,custom_title,custom_artist,sequence)&order=created_at.desc&limit=200`,
-    );
+    const load = (columns: string) =>
+      this.rest<Row[]>(
+        `playlists?is_public=eq.true&select=${columns},` +
+          `tracks(id,youtube_video_id,custom_title,custom_artist,sequence)&order=created_at.desc&limit=200`,
+      );
+    const columns = 'id,title,author,cover_url,user_id,created_at';
+    // now_playing_theme 열이 없는 DB(supabase_now_playing_theme.sql 실행 전)에서는 그 열만 빼고 읽는다
+    const rows =
+      (await load(`${columns},now_playing_theme`)) ?? (await load(columns));
     const authors = await this.loadAuthorProfiles(
       (rows || []).map((pl) => pl.user_id).filter((id): id is string => !!id),
     );
@@ -963,6 +969,10 @@ export class ListeningService {
           createdAt: pl.created_at || null,
           trackCount: tracks.length,
           tracks,
+          // 만든 사람이 정한 재생 화면 꾸미기 (없으면 기본 화면)
+          ...(pl.now_playing_theme
+            ? { now_playing_theme: pl.now_playing_theme }
+            : {}),
         };
       })
       .filter((pl) => pl.tracks.length > 0);
@@ -1005,35 +1015,19 @@ export class ListeningService {
     return map;
   }
 
-  async loadCuratedPlaylists(): Promise<CandidatePlaylist[]> {
-    const [categories, themes] = await Promise.all([
-      this.chartService.getCuratedCategoryPlaylists().catch(() => []),
-      this.chartService.getCuratedYoutubePlaylists().catch(() => []),
-    ]);
-    const seen = new Set<string>();
-    return [...categories, ...themes]
-      .filter(
-        (pl) =>
-          pl?.tracks?.length > 0 &&
-          !seen.has(String(pl.id)) &&
-          seen.add(String(pl.id)),
-      )
-      .map((pl) => ({
-        ...pl,
-        id: String(pl.id),
-        kind: 'curated' as const,
-        // 홈 '추천' 탭에 들어갈 sofar 플레이리스트: 추천 분류, '추천 탭에도 노출', 외부 피드
-        recommendTab:
-          pl.category === 'recommend' ||
-          pl.showInRecommend === true ||
-          pl.source === 'curation_feed',
-        tracks: pl.tracks as unknown as CandidateTrack[],
-      }));
+  /** 차트로 자동으로 만드는 장르별 인기곡 목록 */
+  private async loadGenrePlaylists(): Promise<CandidatePlaylist[]> {
+    const genres = await this.chartService.getGenrePlaylists().catch(() => []);
+    return genres.map((pl) => ({
+      ...pl,
+      kind: 'curated' as const,
+      tracks: pl.tracks as unknown as CandidateTrack[],
+    }));
   }
 
   /**
    * 응답에 담긴 곡(단일 곡·플레이리스트 수록곡)에 저장된 영상 매칭을 반영한다.
-   * 관리자 수동 매칭·외부 재생 차단 대체가 큐레이션 플레이리스트에 복사된 예전 영상 ID보다 우선하도록,
+   * 관리자 수동 매칭·외부 재생 차단 대체가 플레이리스트에 저장된 예전 영상 ID보다 우선하도록,
    * 캐시된 추천 결과에도 매번 적용한다.
    */
   async withMappedVideos<
@@ -1076,7 +1070,7 @@ export class ListeningService {
       history,
       signals,
       shared,
-      curated,
+      genres,
       popular,
       top,
       notInterested,
@@ -1086,7 +1080,7 @@ export class ListeningService {
       this.loadHistory(userId, clientId),
       this.loadSignals(userId),
       this.loadSharedPlaylists(),
-      this.loadCuratedPlaylists(),
+      this.loadGenrePlaylists(),
       this.chartService.getPopularRankings(100).catch(() => []),
       this.chartService.getTopCharts(50).catch(() => []),
       this.loadNotInterested(userId, clientId),
@@ -1118,7 +1112,7 @@ export class ListeningService {
       userId,
       history,
       signals,
-      playlists: [...curated, ...shared],
+      playlists: [...genres, ...shared],
       popular: [...popular, ...top] as unknown as CandidateTrack[],
       similar,
       notInterested,

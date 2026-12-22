@@ -22,6 +22,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
+import { isAwaitingReview } from '../components/playlist-editor/editorUtils';
 import { useAdmin } from '../context/AdminContext';
 import './DashboardPage.css';
 
@@ -33,8 +34,8 @@ export default function DashboardPage() {
   const {
     adminKey,
     isLoggedIn,
-    playlists,
-    userPlaylists,
+    genrePlaylists,
+    sharedPlaylists,
     users,
     userStats,
     fetchUsers,
@@ -43,8 +44,8 @@ export default function DashboardPage() {
     fetchDashboardInsights,
     isInsightsLoading,
     resolveMismatch,
-    fetchPlaylists,
-    fetchUserPlaylists,
+    fetchGenrePlaylists,
+    fetchSharedPlaylists,
     login,
     toggleRightSidebar,
     searchYoutubeFromSong,
@@ -61,35 +62,19 @@ export default function DashboardPage() {
 
   // ── Metrics Calculation (레거시 제거 및 핵심 지표 최적화) ──
   const metrics = useMemo(() => {
-    const totalCurations = playlists.length;
-    const activeCurations = playlists.filter((p) => p.is_active !== false).length;
-    const activeCurationRate = totalCurations > 0 ? Math.round((activeCurations / totalCurations) * 100) : 0;
+    const tracksOf = (list) => list.flatMap((p) => p.tracks || []);
+    // 공유 플레이리스트를 만든 쪽으로 나눈다: sofar·운영 계정 / 리스너
+    const managedPlaylists = sharedPlaylists.filter((p) => p.owner_managed);
+    const listenerPlaylists = sharedPlaylists.filter((p) => !p.owner_managed);
+    const volumes = [
+      { id: 'managed', label: 'sofar·운영 계정', list: managedPlaylists },
+      { id: 'user', label: '리스너', list: listenerPlaylists },
+      { id: 'genre', label: '장르 차트', list: genrePlaylists },
+    ].map(({ id, label, list }) => ({ id, label, count: list.length, tracks: tracksOf(list).length }));
 
-    // 공식 큐레이션 트랙 목록
-    const curationTracksList = playlists.flatMap((p) =>
-      (p.tracks || []).map((t) => ({
-        ...t,
-        playlistTitle: p.title,
-        playlistId: p.id,
-        isUser: false,
-        sourceLabel: `큐레이션: ${p.title}`,
-      }))
-    );
-
-    // 유저 공유 플레이리스트 트랙 목록
-    const userTracksList = userPlaylists.flatMap((p) =>
-      (p.tracks || []).map((t) => ({
-        ...t,
-        playlistTitle: p.title,
-        playlistId: p.id,
-        isUser: true,
-        sourceLabel: `유저 공유 (${p.author || p.user_nickname || '사용자'}): ${p.title}`,
-      }))
-    );
-
-    const allDatabaseTracks = [...curationTracksList, ...userTracksList];
-    const curationTracksCount = curationTracksList.length;
-    const userTracksCount = userTracksList.length;
+    const sharedTracksCount = volumes[0].tracks + volumes[1].tracks;
+    const genreTracksCount = volumes[2].tracks;
+    const allDatabaseTracks = tracksOf([...sharedPlaylists, ...genrePlaylists]);
     const totalCatalogTracks = allDatabaseTracks.length;
 
     const matchedTracksCount = allDatabaseTracks.filter(
@@ -103,21 +88,9 @@ export default function DashboardPage() {
         ? ((matchedTracksCount / totalCatalogTracks) * 100).toFixed(1)
         : '100';
 
-    const totalUserShared = userPlaylists.length;
-    const activeUserShared = userPlaylists.filter(
-      (p) => p.is_public !== false && p.is_active !== false
-    ).length;
-
-    // 카테고리별 통계
-    const themeCount = playlists.filter((p) => p.category === 'theme').length;
-    const themeTracks = playlists
-      .filter((p) => p.category === 'theme')
-      .reduce((sum, p) => sum + (p.tracks?.length || 0), 0);
-
-    const genreCount = playlists.filter((p) => p.category === 'genre').length;
-    const genreTracks = playlists
-      .filter((p) => p.category === 'genre')
-      .reduce((sum, p) => sum + (p.tracks?.length || 0), 0);
+    const awaitingReview = sharedPlaylists.filter(isAwaitingReview);
+    const totalShared = sharedPlaylists.length;
+    const publicShared = sharedPlaylists.filter((p) => p.is_public !== false).length;
 
     // 불일치 리포트 QC 실시간 지표
     const mismatchList = dashboardInsights?.mismatchTracks || [];
@@ -126,12 +99,11 @@ export default function DashboardPage() {
     const totalMismatchCount = mismatchList.length;
 
     // 최근 항목 목록 (Top 5)
-    const recentCurations = [...playlists]
-      .sort((a, b) => new Date(b.updated_at || b.created_at || 0) - new Date(a.updated_at || a.created_at || 0))
-      .slice(0, 5);
-
-    const recentUserPlaylists = [...userPlaylists]
-      .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))
+    const byNewest = (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0);
+    const recentReview = [...awaitingReview].sort(byNewest).slice(0, 5);
+    const recentPublic = sharedPlaylists
+      .filter((p) => p.is_public !== false)
+      .sort(byNewest)
       .slice(0, 5);
 
     const recentUsers = [...users]
@@ -182,38 +154,32 @@ export default function DashboardPage() {
     const marketing = rawMarketing || defaultMarketing;
 
     return {
-      totalCurations,
-      activeCurations,
-      activeCurationRate,
-      curationTracksCount,
-      userTracksCount,
-      userTracks: userTracksCount,
+      volumes,
+      sharedTracksCount,
+      genreTracksCount,
       totalCatalogTracks,
       totalAllTracks: totalCatalogTracks,
       matchedTracksCount,
       unmatchedTracks,
       youtubeMatchRate,
-      totalUserShared,
-      activeUserShared,
-      themeCount,
-      themeTracks,
-      genreCount,
-      genreTracks,
+      totalShared,
+      publicShared,
+      reviewCount: awaitingReview.length,
       pendingMismatchCount,
       resolvedMismatchCount,
       totalMismatchCount,
-      recentCurations,
-      recentUserPlaylists,
+      recentReview,
+      recentPublic,
       recentUsers,
       marketing,
     };
-  }, [playlists, userPlaylists, users, dashboardInsights]);
+  }, [genrePlaylists, sharedPlaylists, users, dashboardInsights]);
 
   useEffect(() => {
     const savedKey = sessionStorage.getItem('sofar_admin_key') || localStorage.getItem('sofar_admin_key') || adminKey;
     if (savedKey) {
-      fetchPlaylists(savedKey);
-      fetchUserPlaylists(savedKey);
+      fetchGenrePlaylists(savedKey);
+      fetchSharedPlaylists(savedKey);
       fetchUsers(savedKey);
       fetchUserStats(savedKey);
       fetchDashboardInsights(savedKey);
@@ -229,7 +195,8 @@ export default function DashboardPage() {
     const pollIntervalMs = metrics?.unmatchedTracks?.length > 0 ? 4000 : 30000;
 
     const interval = setInterval(() => {
-      fetchPlaylists(activeKey, true);
+      fetchGenrePlaylists(activeKey, true);
+      fetchSharedPlaylists(activeKey, true);
       fetchDashboardInsights(activeKey, true);
     }, pollIntervalMs);
 
@@ -253,11 +220,6 @@ export default function DashboardPage() {
     } finally {
       setIsVerifying(false);
     }
-  };
-
-  const categoryLabelMap = {
-    theme: '테마별 큐레이션',
-    genre: '장르별 큐레이션',
   };
 
   return (
@@ -292,27 +254,27 @@ export default function DashboardPage() {
                   leadingIcon={<Plus size={16} />}
                   onClick={() => navigate('/playlist/new')}
                 >
-                  큐레이션 생성
+                  새 플레이리스트
                 </Button>
               </div>
             </div>
 
             {/* ── Section 1: KPI Metric Cards Grid (5-Cols, Standardized Information Architecture) ── */}
             <div className="dashboard-kpi-grid admin-stagger">
-              {/* Card 1: Total Curations */}
+              {/* Card 1: Awaiting Review */}
               <KpiCard
-                label="전체 큐레이션"
-                value={`${metrics.totalCurations}개`}
-                subText={`공개 ${metrics.activeCurations} · 비공개 ${Math.max(0, metrics.totalCurations - metrics.activeCurations)}`}
-                tagText={`${metrics.activeCurationRate}% 활성`}
-                tagVariant="success"
+                label="검토 대기"
+                value={`${metrics.reviewCount}개`}
+                subText="아직 비공개"
+                tagText={metrics.reviewCount > 0 ? '확인 필요' : '모두 확인'}
+                tagVariant={metrics.reviewCount > 0 ? 'warning' : 'success'}
               />
 
               {/* Card 2: Total Catalog Tracks */}
               <KpiCard
                 label="등록 음원"
                 value={`${metrics.totalCatalogTracks}곡`}
-                subText={`큐레이션 ${metrics.curationTracksCount} · 공유 ${metrics.userTracksCount}`}
+                subText={`공유 ${metrics.sharedTracksCount} · 장르 ${metrics.genreTracksCount}`}
                 tagText="전체 수록곡"
                 tagVariant="info"
               />
@@ -320,11 +282,11 @@ export default function DashboardPage() {
               {/* Card 3: User Shared Playlists */}
               <KpiCard
                 label="공유 플레이리스트"
-                value={`${metrics.totalUserShared}개`}
-                subText={`공개 ${metrics.activeUserShared} · 비공개 ${Math.max(0, metrics.totalUserShared - metrics.activeUserShared)}`}
+                value={`${metrics.totalShared}개`}
+                subText={`공개 ${metrics.publicShared} · 비공개 ${Math.max(0, metrics.totalShared - metrics.publicShared)}`}
                 tagText={
-                  metrics.totalUserShared > 0
-                    ? `${Math.round((metrics.activeUserShared / metrics.totalUserShared) * 100)}% 공개`
+                  metrics.totalShared > 0
+                    ? `${Math.round((metrics.publicShared / metrics.totalShared) * 100)}% 공개`
                     : '등록 대기'
                 }
                 tagVariant="success"
@@ -561,7 +523,7 @@ export default function DashboardPage() {
                           <div
                             key={pl.id || idx}
                             className="daily-playlist-item"
-                            onClick={() => navigate(`/playlist/${pl.id}${pl.isUser ? '?type=user' : ''}`)}
+                            onClick={() => navigate(`/playlist/${pl.id}`)}
                             title="클릭하여 플레이리스트 편집 / 검토"
                           >
                             <div className={`daily-rank-badge rank-${rank <= 3 ? rank : 'normal'}`}>
@@ -570,7 +532,7 @@ export default function DashboardPage() {
                             <div className="daily-pl-left">
                               <div className="daily-pl-cover">
                                 {pl.cover ? (
-                                  <img src={pl.cover} alt="" onError={(e) => { e.target.style.display = 'none'; }} />
+                                  <img src={coverImageSrc(pl.cover)} alt="" onError={(e) => { e.target.style.display = 'none'; }} />
                                 ) : (
                                   <ListMusic size={18} />
                                 )}
@@ -646,7 +608,7 @@ export default function DashboardPage() {
                         </div>
                         <div className="metric-box-val">{metrics.marketing.ugcActivationRate}%</div>
                         <div className="metric-box-sub">
-                          가입자 중 {(metrics.totalUserShared || 0).toLocaleString()}개 공유함 생성
+                          가입자 중 {(metrics.totalShared || 0).toLocaleString()}개 공유함 생성
                         </div>
                       </div>
                     </div>
@@ -688,95 +650,51 @@ export default function DashboardPage() {
                   <div className="dash-card-title-group">
                     <Layers size={18} className="dash-card-title-icon" />
                     <div>
-                      <h2 className="dash-card-title">카테고리별 콘텐츠 볼륨</h2>
-                      <p className="dash-card-subtitle">테마, 장르 및 유저 공유 음원 구성 현황</p>
+                      <h2 className="dash-card-title">플레이리스트 구성</h2>
+                      <p className="dash-card-subtitle">만든 쪽별 플레이리스트와 수록곡 수</p>
                     </div>
                   </div>
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => navigate('/curations')}
+                    onClick={() => navigate('/playlists')}
                   >
-                    큐레이션 목록
+                    플레이리스트 목록
                   </Button>
                 </div>
 
                 {/* SVG Column Bar Chart Visual */}
                 <div className="chart-container">
-                  <div className="chart-bar-group">
-                    <span className="chart-bar-value">{metrics.themeTracks}곡</span>
-                    <div
-                      className="chart-bar-pillar theme"
-                      style={{ height: `${Math.max(20, (metrics.themeTracks / (metrics.totalAllTracks || 1)) * 140)}px` }}
-                    />
-                    <span className="chart-bar-label">테마별</span>
-                  </div>
-
-                  <div className="chart-bar-group">
-                    <span className="chart-bar-value">{metrics.genreTracks}곡</span>
-                    <div
-                      className="chart-bar-pillar genre"
-                      style={{ height: `${Math.max(20, (metrics.genreTracks / (metrics.totalAllTracks || 1)) * 140)}px` }}
-                    />
-                    <span className="chart-bar-label">장르별</span>
-                  </div>
-
-                  <div className="chart-bar-group">
-                    <span className="chart-bar-value">{metrics.userTracks}곡</span>
-                    <div
-                      className="chart-bar-pillar user"
-                      style={{ height: `${Math.max(20, (metrics.userTracks / (metrics.totalAllTracks || 1)) * 140)}px` }}
-                    />
-                    <span className="chart-bar-label">유저공유</span>
-                  </div>
+                  {metrics.volumes.map((v) => (
+                    <div key={v.id} className="chart-bar-group">
+                      <span className="chart-bar-value">{v.tracks}곡</span>
+                      <div
+                        className={`chart-bar-pillar ${v.id}`}
+                        style={{ height: `${Math.max(20, (v.tracks / (metrics.totalCatalogTracks || 1)) * 140)}px` }}
+                      />
+                      <span className="chart-bar-label">{v.label}</span>
+                    </div>
+                  ))}
                 </div>
 
-                {/* Progress Breakdown Bars (2x2 Grid) */}
+                {/* Progress Breakdown Bars */}
                 <div className="category-bars-list admin-stagger">
-                  <div className="cat-bar-item">
-                    <div className="cat-bar-info">
-                      <span className="cat-bar-name">
-                        <span className="cat-dot theme" /> 테마별 큐레이션 ({metrics.themeCount}개 목록)
-                      </span>
-                      <span className="cat-bar-metrics">{metrics.themeTracks}곡 수록</span>
+                  {metrics.volumes.map((v) => (
+                    <div key={v.id} className="cat-bar-item">
+                      <div className="cat-bar-info">
+                        <span className="cat-bar-name">
+                          <span className={`cat-dot ${v.id}`} /> {v.label} ({v.count}개 목록)
+                        </span>
+                        <span className="cat-bar-metrics">{v.tracks}곡 수록</span>
+                      </div>
+                      <div className="cat-bar-track">
+                        <div
+                          className={`cat-bar-fill ${v.id}`}
+                          style={{ width: `${(v.tracks / (metrics.totalCatalogTracks || 1)) * 100}%` }}
+                        />
+                      </div>
                     </div>
-                    <div className="cat-bar-track">
-                      <div
-                        className="cat-bar-fill theme"
-                        style={{ width: `${(metrics.themeTracks / (metrics.totalAllTracks || 1)) * 100}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="cat-bar-item">
-                    <div className="cat-bar-info">
-                      <span className="cat-bar-name">
-                        <span className="cat-dot genre" /> 장르별 큐레이션 ({metrics.genreCount}개 목록)
-                      </span>
-                      <span className="cat-bar-metrics">{metrics.genreTracks}곡 수록</span>
-                    </div>
-                    <div className="cat-bar-track">
-                      <div
-                        className="cat-bar-fill genre"
-                        style={{ width: `${(metrics.genreTracks / (metrics.totalAllTracks || 1)) * 100}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="cat-bar-item">
-                    <div className="cat-bar-info">
-                      <span className="cat-bar-name">
-                        <span className="cat-dot user" /> 공유 플레이리스트 ({metrics.totalUserShared}개 목록)
-                      </span>
-                      <span className="cat-bar-metrics">{metrics.userTracks}곡 수록</span>
-                    </div>
-                    <div className="cat-bar-track">
-                      <div
-                        className="cat-bar-fill user"
-                        style={{ width: `${(metrics.userTracks / (metrics.totalAllTracks || 1)) * 100}%` }}
-                      />
-                    </div>
-                  </div>
+                  ))}
                 </div>
               </div>
 
@@ -873,90 +791,47 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {/* ── Section 3: Recent Curations & Listener Shared Activity ── */}
+            {/* ── Section 3: 검토 대기 · 최근 공개한 플레이리스트 ── */}
             <div className="dashboard-grid-2col">
-              {/* Recent Curations */}
-              <div className="dash-card">
-                <div className="dash-card-header">
-                  <div className="dash-card-title-group">
-                    <Sparkles size={18} className="dash-card-title-icon" />
-                    <div>
-                      <h2 className="dash-card-title">최근 큐레이션 현황</h2>
-                      <p className="dash-card-subtitle">최신 등록 및 편집된 공통 큐레이션 Top 5</p>
-                    </div>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => navigate('/curations?category=all')}
-                  >
-                    전체 보기
-                  </Button>
-                </div>
-
-                <div className="activity-list admin-stagger">
-                  {metrics.recentCurations.length === 0 ? (
-                    <div className="empty-state">
-                      <p>등록된 큐레이션이 없습니다.</p>
-                    </div>
-                  ) : (
-                    metrics.recentCurations.map((item) => (
-                      <div
-                        key={item.id}
-                        className="activity-item activity-item-clickable"
-                        onClick={() => setViewingPlaylistTracks(item)}
-                        title="클릭하여 수록곡 목록 보기"
-                      >
-                        <div className="activity-left">
-                          {item.cover ? (
-                            <img src={item.cover} alt={item.title} className="activity-thumb" onError={(e) => { e.target.style.display = 'none'; }} />
-                          ) : (
-                            <div className="activity-thumb-fallback">
-                              <ListMusic size={18} />
-                            </div>
-                          )}
-                          <div className="activity-details">
-                            <span className="activity-title">{item.title}</span>
-                            <div className="activity-sub">
-                              <span className="activity-author">
-                                {categoryLabelMap[item.category] || item.category} • {item.tracks?.length || 0}곡
-                              </span>
-                            </div>
-                          </div>
-                        </div>
+              {[
+                {
+                  id: 'review',
+                  icon: <Sparkles size={18} className="dash-card-title-icon" />,
+                  title: '검토 대기 중인 플레이리스트',
+                  subtitle: 'sofar와 운영 계정이 만들고 아직 공개하지 않은 플레이리스트',
+                  list: metrics.recentReview,
+                  empty: '검토할 플레이리스트가 없습니다.',
+                },
+                {
+                  id: 'shared',
+                  icon: <Users size={18} className="dash-card-title-icon" />,
+                  title: '최신 공유 플레이리스트',
+                  subtitle: '앱에 공개된 플레이리스트 중 새로 만든 5개',
+                  list: metrics.recentPublic,
+                  empty: '공유된 플레이리스트가 없습니다.',
+                },
+              ].map((section) => (
+                <div key={section.id} className="dash-card">
+                  <div className="dash-card-header">
+                    <div className="dash-card-title-group">
+                      {section.icon}
+                      <div>
+                        <h2 className="dash-card-title">{section.title}</h2>
+                        <p className="dash-card-subtitle">{section.subtitle}</p>
                       </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              {/* Recent User Shared Playlists */}
-              <div className="dash-card">
-                <div className="dash-card-header">
-                  <div className="dash-card-title-group">
-                    <Users size={18} className="dash-card-title-icon" />
-                    <div>
-                      <h2 className="dash-card-title">최신 공유 플레이리스트</h2>
-                      <p className="dash-card-subtitle">서비스 이용자가 직접 공유한 플레이리스트 Top 5</p>
                     </div>
+                    <Button variant="ghost" size="sm" onClick={() => navigate(`/playlists?tab=${section.id}`)}>
+                      전체 보기
+                    </Button>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => navigate('/curations?category=user_shared')}
-                  >
-                    공유 목록
-                  </Button>
-                </div>
 
-                <div className="activity-list admin-stagger">
-                  {metrics.recentUserPlaylists.length === 0 ? (
-                    <div className="empty-state">
-                      <p>공유된 유저 플레이리스트가 없습니다.</p>
-                    </div>
-                  ) : (
-                    metrics.recentUserPlaylists.map((item) => {
-                      return (
+                  <div className="activity-list admin-stagger">
+                    {section.list.length === 0 ? (
+                      <div className="empty-state">
+                        <p>{section.empty}</p>
+                      </div>
+                    ) : (
+                      section.list.map((item) => (
                         <div
                           key={item.id}
                           className="activity-item activity-item-clickable"
@@ -964,8 +839,8 @@ export default function DashboardPage() {
                           title="클릭하여 수록곡 목록 보기"
                         >
                           <div className="activity-left">
-                            {item.cover || item.cover_url ? (
-                              <img src={coverImageSrc(item.cover || item.cover_url)} alt={item.title} className="activity-thumb" onError={(e) => { e.target.style.display = 'none'; }} />
+                            {item.cover ? (
+                              <img src={coverImageSrc(item.cover)} alt={item.title} className="activity-thumb" onError={(e) => { e.target.style.display = 'none'; }} />
                             ) : (
                               <div className="activity-thumb-fallback">
                                 <ListMusic size={18} />
@@ -975,7 +850,7 @@ export default function DashboardPage() {
                               <span className="activity-title">{item.title}</span>
                               <div className="activity-sub">
                                 <span className="activity-author">
-                                  {item.author || item.user_nickname || '익명 사용자'}
+                                  {item.author}
                                   {item.owner_handle && <span className="activity-handle"> @{item.owner_handle}</span>}
                                   {' '}• {item.tracks?.length || 0}곡
                                 </span>
@@ -983,11 +858,11 @@ export default function DashboardPage() {
                             </div>
                           </div>
                         </div>
-                      );
-                    })
-                  )}
+                      ))
+                    )}
+                  </div>
                 </div>
-              </div>
+              ))}
             </div>
 
             {/* ── Section 4: Registered Users Community Overview ── */}
@@ -1081,11 +956,7 @@ export default function DashboardPage() {
                 variant="secondary"
                 size="sm"
                 leadingIcon={<Edit2 size={13} />}
-                onClick={() => {
-                  const targetId = viewingPlaylistTracks.id;
-                  const isUser = viewingPlaylistTracks.author || viewingPlaylistTracks.user_nickname;
-                  navigate(`/playlist/${targetId}${isUser ? '?type=user' : ''}`);
-                }}
+                onClick={() => navigate(`/playlist/${viewingPlaylistTracks.id}`)}
               >
                 플레이리스트 편집/검토
               </Button>

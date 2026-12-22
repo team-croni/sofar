@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Clock,
   Edit,
   Eye,
   EyeOff,
@@ -18,14 +17,13 @@ import {
 import { PlaylistCoverImage } from '@sofar/ui';
 import { useAdmin } from '../context/AdminContext';
 import { Button, Modal } from './ui';
+import { isGenreChart } from './playlist-editor/editorUtils';
 import './PlaylistTracksModal.css';
 
 const SKIP_REASONS = {
   not_matched: '원곡 영상을 찾지 못함',
   duplicate: '다른 곡과 같은 영상',
 };
-
-const CATEGORY_LABELS = { theme: '테마', genre: '장르', recommend: '추천' };
 
 const fmtDuration = (sec) => {
   if (!sec || sec <= 0) return '';
@@ -44,23 +42,20 @@ const fmtTotal = (sec) => {
 
 /** 외부 큐레이션 피드에서 빠진 곡 목록 (없으면 빈 배열) */
 export function skippedTracksOf(playlist) {
-  const list = playlist?.external_meta?.skipped;
+  const list = playlist?.feed?.skipped;
   return Array.isArray(list) ? list : [];
 }
 
 /** 표의 노출 여부와 같은 기준의 상태 */
 function statusOf(p) {
-  if (p.is_system) return { tone: 'live', icon: <Radio size={12} />, label: '실시간' };
-  const isUserPlaylist = p.is_public !== undefined && p.source === undefined;
-  const visible = isUserPlaylist ? p.is_active !== false && p.is_public !== false : Boolean(p.is_active);
-  if (visible) return { tone: 'live', icon: <Eye size={12} />, label: '노출 중' };
-  if (p.source === 'curation_feed') return { tone: 'pending', icon: <Clock size={12} />, label: '승인 대기' };
-  return { tone: 'muted', icon: <EyeOff size={12} />, label: '숨김' };
+  if (isGenreChart(p)) return { tone: 'live', icon: <Radio size={12} />, label: '실시간' };
+  if (p.is_public !== false) return { tone: 'live', icon: <Eye size={12} />, label: '공개 중' };
+  return { tone: 'muted', icon: <EyeOff size={12} />, label: '비공개' };
 }
 
 /**
  * 곡 이미지: 앨범아트가 있으면 그것을, 없으면 유튜브 썸네일을 쓴다.
- * 유저 플레이리스트 곡(tracks 테이블)에는 앨범아트 열이 없어 유튜브 썸네일로 보인다. 둘 다 없거나 못 불러오면 음표.
+ * 공유 플레이리스트 곡(tracks 테이블)에는 앨범아트 열이 없어 유튜브 썸네일로 보인다. 둘 다 없거나 못 불러오면 음표.
  */
 function TrackArt({ track }) {
   const src =
@@ -172,8 +167,8 @@ export default function PlaylistTracksModal({ playlist, onClose, onEdit }) {
 
   const eyebrow = playlist
     ? [
-        playlist.is_system ? '시스템' : CATEGORY_LABELS[playlist.category] || (playlist.owner_nickname || playlist.author ? '유저 공유' : ''),
-        playlist.source === 'curation_feed' ? '외부 피드' : '',
+        isGenreChart(playlist) ? '장르 차트' : playlist.owner_nickname || playlist.author,
+        playlist.feed ? '외부 피드' : '',
       ].filter(Boolean)
     : [];
   // 'N곡' 형태의 부제는 곡 수와 겹치므로 빼고, 나머지 설명은 보여 준다

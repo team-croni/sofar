@@ -75,8 +75,6 @@
   text-transform: uppercase;
 }
 
-
-
 /* ── Navigation Sections ── */
 .admin-snb-nav {
   flex: 1;
@@ -213,19 +211,6 @@
 .admin-snb.collapsed .admin-snb-item-label {
   display: none;
 }
-
-/* Highlight item for user-shared or special actions */
-.admin-snb-item.highlight {
-  border: 1px dashed rgba(var(--primary-warm-rgb), 0.35);
-}
-
-.admin-snb-item.highlight:hover {
-  border-style: solid;
-  border-color: rgba(var(--primary-warm-rgb), 0.5);
-  background: rgba(var(--primary-warm-rgb), 0.08);
-}
-
-
 
 /* ── Footer Section ── */
 .admin-snb-footer {

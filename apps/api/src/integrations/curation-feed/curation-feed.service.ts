@@ -4,10 +4,10 @@ import {
   ChartService,
   SearchUnavailableError,
 } from '../../chart/chart.service';
-import { CuratedTrackDto } from '../../admin/admin.service';
+import { PlaylistTrackInput } from '../../playlists/playlist-store';
 import {
   CurationFeedRepository,
-  FeedPlaylistRow,
+  FeedRecordMeta,
 } from './curation-feed.repository';
 import {
   DEFAULT_FEED_SETTINGS,
@@ -44,13 +44,8 @@ export const MAX_NEW_PLAYLISTS_PER_RUN = 8;
 
 export type FeedBulkAction = 'publish' | 'remove';
 
-const CATEGORY_LABELS: Record<FeedPlaylist['category'], string> = {
-  genre: '장르별',
-  theme: '테마별',
-};
-
-/** externalId → curated_playlists.id (읽기 쉬운 앞부분 + 충돌 방지용 해시) */
-export function feedPlaylistId(externalId: string): string {
+/** externalId → 장부(curated_playlists) id (읽기 쉬운 앞부분 + 충돌 방지용 해시) */
+export function feedRecordId(externalId: string): string {
   const slug = externalId
     .toLowerCase()
     .replace(/^cf:/, '')
@@ -186,36 +181,28 @@ export class CurationFeedService {
     }
   }
 
-  /** 관리자가 제목을 정해 게시한다 (피드로 받은 플레이리스트만) */
-  async publishWithTitle(id: string, title: string): Promise<boolean> {
-    const updated = await this.repo.updateFeedPlaylists([id], {
-      title,
-      is_active: true,
-      updated_at: new Date().toISOString(),
-    });
-    return updated.length > 0;
-  }
-
   /**
-   * 외부 피드 플레이리스트 일괄 처리 (관리자).
-   * - publish: 게시
+   * 외부 피드로 받은 공유 플레이리스트 일괄 처리 (관리자). ids는 playlists.id이고, 피드로 받은 것만 바꾼다.
+   * - publish: 공개
    * - remove: 지우고, 자동화 설정에서 그 카테고리도 뺀다 (남겨 두면 다음 전송 때 다시 만들어지므로)
    */
   async bulkUpdate(
     action: FeedBulkAction,
     ids: string[],
   ): Promise<{ updated: string[]; removedCategories: string[] }> {
+    const records = await this.repo.findRecordsByPlaylist(ids);
+    const playlistIds = records
+      .map((r) => r.external_meta?.playlistId)
+      .filter((id): id is string => Boolean(id));
     if (action === 'publish') {
-      const updated = await this.repo.updateFeedPlaylists(ids, {
-        is_active: true,
-        updated_at: new Date().toISOString(),
-      });
+      const updated = await this.repo.publishPlaylists(playlistIds);
       return { updated, removedCategories: [] };
     }
 
-    const deleted = await this.repo.deleteFeedPlaylists(ids);
+    const updated = await this.repo.deletePlaylists(playlistIds);
+    await this.repo.deleteRecords(records.map((r) => r.id));
     const keys = new Set(
-      deleted
+      records
         .map((r) => (r.external_id || '').replace(/^cf:/, ''))
         .filter(Boolean),
     );
@@ -230,7 +217,7 @@ export class CurationFeedService {
       if (removedCategories.length)
         await this.repo.saveSettings({ ...settings, categories: kept });
     }
-    return { updated: deleted.map((r) => r.id), removedCategories };
+    return { updated, removedCategories };
   }
 
   /** 발신자가 보낸 "지금 만들 수 있는 추천 조합" 목록 (관리자 자동화 설정에서 보여 준다) */
@@ -371,8 +358,9 @@ export class CurationFeedService {
     settings: FeedSettings,
     budget: { newPlaylists: number },
   ): Promise<FeedAccepted | FeedRejected> {
-    const existing = await this.repo.findByExternalId(playlist.externalId);
-    if (!existing) {
+    const record = await this.repo.findRecord(playlist.externalId);
+    const playlistId = record?.external_meta?.playlistId ?? null;
+    if (!playlistId) {
       if (budget.newPlaylists <= 0) {
         return {
           externalId: playlist.externalId,
@@ -382,13 +370,18 @@ export class CurationFeedService {
       // 매칭에 실패해도 검색은 했으므로 이번 회차 몫에서 뺀다
       budget.newPlaylists -= 1;
     }
-    if (existing && existing.external_revision === playlist.revision) {
-      return {
-        externalId: playlist.externalId,
-        id: existing.id,
-        status: 'unchanged' as const,
-      };
-    }
+    const unchanged = (id: string) => ({
+      externalId: playlist.externalId,
+      id,
+      status: 'unchanged' as const,
+    });
+    if (playlistId && record?.external_revision === playlist.revision)
+      return unchanged(playlistId);
+    const current = playlistId
+      ? await this.repo.readPlaylist(playlistId)
+      : null;
+    // 관리자가 지운 플레이리스트는 다시 만들지 않는다
+    if (playlistId && !current) return unchanged(playlistId);
 
     const { tracks, skipped } = await this.matchTracks(playlist.tracks);
     // 검색이 막혀 찾아보지 못한 곡이 있으면 저장하지 않고 미룬다.
@@ -415,57 +408,74 @@ export class CurationFeedService {
       playlist.tracks.find((t) => t.artworkUrl)?.artworkUrl ?? null,
     );
     const now = new Date().toISOString();
-    const common = {
-      category: playlist.category,
-      category_label: CATEGORY_LABELS[playlist.category],
-      // 'N곡' 형태의 부제는 매칭에서 빠진 곡을 반영해 실제 곡 수로 맞춘다
-      subtitle:
-        !playlist.subtitle || /^\d+곡$/.test(playlist.subtitle)
-          ? `${tracks.length}곡`
-          : playlist.subtitle,
+    const recordOf = (id: string) => ({
+      title: playlist.title,
+      cover: feedCover,
       tag: playlist.categoryKey || playlist.tags[0] || '',
-      tracks,
-      source: 'curation_feed',
       external_revision: playlist.revision,
-      // 빠진 곡은 관리자 화면에서 볼 수 있게 남긴다
       external_meta: {
+        playlistId: id,
         title: playlist.title,
         cover: feedCover,
+        // 빠진 곡은 관리자 화면에서 볼 수 있게 남긴다
         skipped,
         origin: playlist.origin ?? 'category',
         ...(playlist.requestId ? { requestId: playlist.requestId } : {}),
         ...(playlist.concept ? { concept: playlist.concept } : {}),
         titleSuggestions: playlist.titleSuggestions ?? [],
-      },
+      } satisfies FeedRecordMeta,
       updated_at: now,
-    };
+    });
 
-    if (existing) {
-      await this.repo.updatePlaylist(existing.id, {
-        ...common,
-        ...this.keepAdminEdits(existing, playlist.title, feedCover),
-        // 게시 상태(is_active)는 건드리지 않는다: 관리자가 내린 것을 다시 올리지 않는다
+    if (playlistId && current && record) {
+      // 공개 여부는 건드리지 않는다: 관리자가 내린 것을 다시 올리지 않는다
+      await this.repo.updatePlaylist(playlistId, {
+        ...this.keepAdminEdits(
+          record.external_meta || {},
+          current,
+          playlist.title,
+          feedCover,
+        ),
+        tracks,
       });
+      await this.repo.updateRecord(record.id, recordOf(playlistId));
       return {
         externalId: playlist.externalId,
-        id: existing.id,
+        id: playlistId,
         status: 'updated' as const,
       };
     }
 
-    // 수신 측 설정과 요청이 모두 자동 게시일 때만 바로 게시한다
-    const publish = settings.autoPublish && playlist.autoPublish !== false;
-    const id = await this.repo.insertPlaylist({
-      id: feedPlaylistId(playlist.externalId),
-      ...common,
+    // 수신 측 설정과 요청이 모두 자동 게시일 때만 바로 공개한다. 아니면 비공개로 두고 검토 대기에 보인다
+    const id = await this.repo.createPlaylist({
       title: playlist.title,
       cover: feedCover,
-      author: 'sofar',
-      display_order: 1000,
-      is_active: publish,
-      external_id: playlist.externalId,
-      created_at: now,
+      isPublic: settings.autoPublish && playlist.autoPublish !== false,
+      tracks,
     });
+    try {
+      if (record) {
+        await this.repo.updateRecord(record.id, recordOf(id));
+      } else {
+        await this.repo.insertRecord({
+          id: feedRecordId(playlist.externalId),
+          source: 'curation_feed',
+          external_id: playlist.externalId,
+          category: playlist.category,
+          category_label: '외부 피드',
+          author: 'sofar',
+          // 곡과 공개 여부는 playlists·tracks에 있다
+          tracks: [],
+          is_active: false,
+          created_at: now,
+          ...recordOf(id),
+        });
+      }
+    } catch (e) {
+      // 장부에 없는 플레이리스트가 남으면 다음 전송 때 같은 것이 또 생긴다
+      await this.repo.deletePlaylists([id]).catch(() => undefined);
+      throw e;
+    }
     return {
       externalId: playlist.externalId,
       id,
@@ -478,16 +488,16 @@ export class CurationFeedService {
    * 바꾸지 않았으면 피드의 새 값으로 맞춘다.
    */
   private keepAdminEdits(
-    existing: FeedPlaylistRow,
+    sent: FeedRecordMeta,
+    current: { title: string; cover: string },
     feedTitle: string,
     feedCover: string,
   ): { title?: string; cover?: string } {
-    const meta = existing.external_meta || {};
     const out: { title?: string; cover?: string } = {};
     const titleEdited =
-      meta.title !== undefined && existing.title !== meta.title;
+      sent.title !== undefined && current.title !== sent.title;
     const coverEdited =
-      meta.cover !== undefined && (existing.cover || '') !== (meta.cover || '');
+      sent.cover !== undefined && current.cover !== (sent.cover || '');
     if (!titleEdited) out.title = feedTitle;
     if (!coverEdited) out.cover = feedCover;
     return out;
@@ -496,7 +506,7 @@ export class CurationFeedService {
   /** 곡마다 원곡 영상을 찾는다. 찾지 못한 곡과 같은 영상이 겹친 곡은 뺀다 */
   private async matchTracks(
     tracks: FeedTrack[],
-  ): Promise<{ tracks: CuratedTrackDto[]; skipped: FeedSkippedTrack[] }> {
+  ): Promise<{ tracks: PlaylistTrackInput[]; skipped: FeedSkippedTrack[] }> {
     const matched = await mapLimit(tracks, MATCH_CONCURRENCY, async (t) => {
       try {
         const altQuery = t.catalog
@@ -518,7 +528,7 @@ export class CurationFeedService {
     });
 
     const seen = new Set<string>();
-    const out: CuratedTrackDto[] = [];
+    const out: PlaylistTrackInput[] = [];
     const skipped: FeedSkippedTrack[] = [];
     matched.forEach((m, i) => {
       const t = tracks[i];
@@ -535,13 +545,9 @@ export class CurationFeedService {
       if (seen.has(m.hit.youtube_video_id)) return skip('duplicate');
       seen.add(m.hit.youtube_video_id);
       out.push({
-        id: `cf-${m.hit.youtube_video_id}`,
         custom_title: m.track.title,
         custom_artist: m.track.artist,
-        artwork: coverFromArtwork(m.track.artworkUrl) || null,
         youtube_video_id: m.hit.youtube_video_id,
-        durationSec: m.track.durationSec || m.hit.durationSec || undefined,
-        searchQuery: m.track.searchQuery,
       });
     });
     return { tracks: out, skipped };

@@ -388,7 +388,7 @@ export default function LoginPage({ heroImage = DEFAULT_HERO_IMAGE }) {
                   </div>
                   <div className="feature-item-text">
                     <span className="feature-item-title">감성 플레이리스트</span>
-                    <span className="feature-item-desc">분위기와 취향에 맞춰 엄선된 테마별 음악 컬렉션</span>
+                    <span className="feature-item-desc">분위기와 취향에 맞춰 골라 주는 플레이리스트</span>
                   </div>
                 </div>
 

@@ -38,8 +38,7 @@ export default function AdminLayout({
   const isHolding = loading || showLoader;
 
   // 탭 자동 계산
-  const categoryParam = searchParams.get('category');
-  const currentTab = activeTabProp || (location.pathname === '/' ? 'dashboard' : (categoryParam || 'all'));
+  const currentTab = activeTabProp || (location.pathname === '/' ? 'dashboard' : (searchParams.get('tab') || 'shared'));
 
   const handleLogin = async (e) => {
     e.preventDefault();

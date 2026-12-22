@@ -1,18 +1,9 @@
 /**
- * 계절·기념일 큐레이션의 노출 기간.
- * 매년 반복되도록 연도 없이 'MM-DD'로 저장한다 (예: 12-01 ~ 12-26).
+ * 계절·기념일 기간 계산.
+ * 매년 반복되도록 연도 없이 'MM-DD'로 적는다 (예: 12-01 ~ 12-26).
  * 시작이 끝보다 늦으면 해를 넘기는 기간이다 (예: 12-20 ~ 01-05).
  * 날짜는 한국 시간 기준으로 판단한다.
  */
-
-const MONTH_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
-
-/** 'MM-DD' 형식이면 그대로, 아니면 null */
-export function parseMonthDay(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const v = value.trim();
-  return MONTH_DAY.test(v) ? v : null;
-}
 
 /** 한국 시간 기준 오늘의 'MM-DD' */
 export function monthDayInKst(now: number): string {
@@ -25,13 +16,6 @@ export function monthDayInKst(now: number): string {
 export interface SeasonWindow {
   start: string;
   end: string;
-}
-
-/** 시작·끝이 둘 다 맞는 형식일 때만 기간으로 본다 */
-export function seasonOf(start: unknown, end: unknown): SeasonWindow | null {
-  const s = parseMonthDay(start);
-  const e = parseMonthDay(end);
-  return s && e ? { start: s, end: e } : null;
 }
 
 export function isInSeason(season: SeasonWindow, now: number): boolean {
@@ -54,7 +38,7 @@ export function seasonLengthDays(season: SeasonWindow): number {
 
 /**
  * 날짜에 따라 자동으로 보여 주는 계절·기념일 곡 목록.
- * 관리자가 따로 만들지 않아도 기간이 되면 홈 곡 목록에 한 줄 생긴다.
+ * 기간이 되면 홈 곡 목록에 한 줄 생긴다. (플레이리스트에 기간을 정하는 기능은 없다)
  * - queries: Deezer 플레이리스트 검색어. 여러 플레이리스트에 함께 담긴 곡으로 채운다
  * - keywords: sofar에 이미 있는 곡(차트·플레이리스트) 중 제목에 들어 있으면 함께 넣는다 (국내 곡)
  * 기간이 겹치면 짧은(더 특별한) 쪽을 먼저 쓴다.

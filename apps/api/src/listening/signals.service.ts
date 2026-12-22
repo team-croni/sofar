@@ -11,7 +11,6 @@ import {
 import { randomBytes } from 'crypto';
 import { avatarColorIndex } from '../account/avatar-color';
 import { ListeningService, VerifiedUser } from './listening.service';
-import type { CandidatePlaylist } from './recommend.engine';
 import { RateLimiter, RestResult, supabaseRest } from './supabase-rest';
 
 /** 저장 실패를 성공처럼 보이지 않게 한다 */
@@ -36,8 +35,6 @@ function ensureSaved(res: RestResult<unknown>) {
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-/** sofar 플레이리스트(curated_playlists) id: 'feed-…' 같은 글자·숫자·하이픈 */
-const CURATED_ID_RE = /^[a-z0-9][a-z0-9_-]{0,99}$/i;
 const VIEW_SOURCES = new Set([
   'home',
   'recommend',
@@ -49,6 +46,7 @@ const VIEW_SOURCES = new Set([
 /** 보관함에 보여 줄 좋아요한 플레이리스트 수 (최근에 누른 것부터) */
 const LIKED_LIMIT = 200;
 const ANONYMOUS_AUTHOR = '익명의 리스너';
+/** curated: 추천 탭을 채우는 장르별 인기곡 목록, shared: 공유 플레이리스트 */
 const FEEDBACK_ITEM_TYPES = new Set(['track', 'curated', 'shared']);
 
 const clean = (v: unknown, max = 200): string | null => {
@@ -102,49 +100,19 @@ export class SignalsService {
     return pl;
   }
 
-  /** 게시 중인 sofar 플레이리스트만 좋아요를 받는다 */
-  private async loadActiveCurated(playlistId: string) {
-    if (!CURATED_ID_RE.test(playlistId))
-      throw new NotFoundException('플레이리스트를 찾을 수 없습니다.');
-    const res = await supabaseRest<Array<{ id: string }>>(
-      `curated_playlists?id=eq.${encodeURIComponent(playlistId)}&is_active=eq.true&select=id&limit=1`,
-    );
-    if (!res.data?.[0])
-      throw new NotFoundException('플레이리스트를 찾을 수 없습니다.');
-  }
-
-  private async curatedLikeCounts(ids: string[]) {
-    const counts: Record<string, number> = {};
-    if (ids.length === 0) return counts;
-    const res = await supabaseRest<
-      Array<{ playlist_id: string; likes: number }>
-    >('rpc/get_curated_playlist_like_counts', {
-      method: 'POST',
-      body: JSON.stringify({ playlist_ids: ids }),
-    });
-    for (const row of res.data || []) counts[row.playlist_id] = row.likes ?? 0;
-    return counts;
-  }
-
   // ── 조회 ──────────────────────────────────────────────
 
-  /**
-   * 여러 플레이리스트의 좋아요 수 (카드 표시용). 비공개·없는 ID는 빠진다.
-   * UUID는 리스너 플레이리스트, 그 밖의 id는 sofar 플레이리스트로 센다.
-   */
+  /** 여러 플레이리스트의 좋아요 수 (카드 표시용). 비공개·없는 ID와 장르별 인기곡 목록은 빠진다 */
   async getLikeCounts(idsParam: string | undefined) {
-    const all = Array.from(
+    const ids = Array.from(
       new Set(
         String(idsParam || '')
           .split(',')
           .map((id) => id.trim())
-          .filter((id) => UUID_RE.test(id) || CURATED_ID_RE.test(id)),
+          .filter((id) => UUID_RE.test(id)),
       ),
     ).slice(0, 100);
-    const ids = all.filter((id) => UUID_RE.test(id));
-    const curatedIds = all.filter((id) => !UUID_RE.test(id));
-    const counts: Record<string, number> =
-      await this.curatedLikeCounts(curatedIds);
+    const counts: Record<string, number> = {};
     if (ids.length === 0) return counts;
     const res = await supabaseRest<
       Array<{ playlist_id: string; likes: number }>
@@ -157,8 +125,6 @@ export class SignalsService {
   }
 
   async getSignals(playlistId: string, user: VerifiedUser | null) {
-    if (!UUID_RE.test(playlistId))
-      return this.getCuratedSignals(playlistId, user);
     const pl = await this.loadPublicPlaylist(playlistId);
     const [stats, liked] = await Promise.all([
       supabaseRest<Array<{ likes: number; viewers_30d: number }>>(
@@ -183,28 +149,6 @@ export class SignalsService {
     };
   }
 
-  /** sofar 플레이리스트: 만든 사람이 없어 본인 판정이 없고, 조회 수는 세지 않는다 */
-  private async getCuratedSignals(
-    playlistId: string,
-    user: VerifiedUser | null,
-  ) {
-    await this.loadActiveCurated(playlistId);
-    const [counts, liked] = await Promise.all([
-      this.curatedLikeCounts([playlistId]),
-      user
-        ? supabaseRest<unknown[]>(
-            `curated_playlist_likes?user_id=eq.${user.id}&playlist_id=eq.${encodeURIComponent(playlistId)}&select=playlist_id`,
-          )
-        : Promise.resolve(null),
-    ]);
-    return {
-      likeCount: counts[playlistId] ?? 0,
-      viewerCount: 0,
-      liked: Boolean(liked?.data?.length),
-      isOwner: false,
-    };
-  }
-
   // ── 좋아요 ────────────────────────────────────────────
 
   async setLike(
@@ -213,8 +157,6 @@ export class SignalsService {
     liked: boolean,
   ) {
     const user = this.requireUser(userIn);
-    if (!UUID_RE.test(playlistId))
-      return this.setCuratedLike(playlistId, user, liked);
     const pl = await this.loadPublicPlaylist(playlistId);
     if (pl.user_id === user.id)
       throw new ForbiddenException(
@@ -243,70 +185,32 @@ export class SignalsService {
     return this.getSignals(playlistId, user);
   }
 
-  private async setCuratedLike(
-    playlistId: string,
-    user: VerifiedUser,
-    liked: boolean,
-  ) {
-    await this.loadActiveCurated(playlistId);
-    const res = liked
-      ? await supabaseRest(
-          'curated_playlist_likes?on_conflict=user_id,playlist_id',
-          {
-            method: 'POST',
-            headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
-            body: JSON.stringify({ user_id: user.id, playlist_id: playlistId }),
-          },
-        )
-      : await supabaseRest(
-          `curated_playlist_likes?user_id=eq.${user.id}&playlist_id=eq.${encodeURIComponent(playlistId)}`,
-          { method: 'DELETE', headers: { Prefer: 'return=minimal' } },
-        );
-    ensureSaved(res);
-    return this.getCuratedSignals(playlistId, user);
-  }
-
   // ── 좋아요한 플레이리스트 (보관함) ─────────────────────
 
   /**
    * 내가 좋아요한 플레이리스트 (최근에 누른 것부터). 홈 추천의 플레이리스트 항목과 같은 모양으로 곡까지 준다.
-   * - 리스너 플레이리스트(kind 'shared'): 지금도 공개 중이고 곡이 있는 것만. 익명 공유면 작성자 프로필·채널은 뺀다
-   * - sofar 플레이리스트(kind 'curated'): 지금 게시 중인 것만 (내려갔거나 노출 기간 밖이면 빠진다)
+   * 지금도 공개 중이고 곡이 있는 것만 준다. 익명 공유면 작성자 프로필·채널은 뺀다.
    * likedAt은 좋아요를 누른 시각, likeCount는 다른 화면과 같은 집계 함수의 수다.
    */
   async getLikedPlaylists(userIn: VerifiedUser | null) {
     const user = this.requireUser(userIn);
-    const [sharedLikes, curatedLikes] = await Promise.all([
-      supabaseRest<Array<{ playlist_id: string; created_at: string }>>(
-        `playlist_likes?user_id=eq.${user.id}&select=playlist_id,created_at&order=created_at.desc&limit=${LIKED_LIMIT}`,
-      ),
-      supabaseRest<Array<{ playlist_id: string; created_at: string }>>(
-        `curated_playlist_likes?user_id=eq.${user.id}&select=playlist_id,created_at&order=created_at.desc&limit=${LIKED_LIMIT}`,
-      ),
-    ]);
-    // 둘 다 읽지 못했으면 빈 목록 대신 오류를 내서 앱이 이전 목록을 지우지 않게 한다
-    if (!sharedLikes.ok && !curatedLikes.ok) {
+    const likes = await supabaseRest<
+      Array<{ playlist_id: string; created_at: string }>
+    >(
+      `playlist_likes?user_id=eq.${user.id}&select=playlist_id,created_at&order=created_at.desc&limit=${LIKED_LIMIT}`,
+    );
+    // 읽지 못했으면 빈 목록 대신 오류를 내서 앱이 이전 목록을 지우지 않게 한다
+    if (!likes.ok) {
       throw new ServiceUnavailableException(
         '좋아요한 플레이리스트를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.',
       );
     }
-    const likedAt = new Map<string, string>();
-    for (const row of [
-      ...(sharedLikes.data || []),
-      ...(curatedLikes.data || []),
-    ])
-      likedAt.set(String(row.playlist_id), row.created_at);
-
-    const [shared, curated] = await Promise.all([
-      this.loadLikedShared((sharedLikes.data || []).map((r) => r.playlist_id)),
-      this.loadLikedCurated(
-        (curatedLikes.data || []).map((r) => String(r.playlist_id)),
-      ),
-    ]);
-    const playlists = [...shared, ...curated]
+    const likedAt = new Map(
+      (likes.data || []).map((r) => [String(r.playlist_id), r.created_at]),
+    );
+    const playlists = (await this.loadLikedShared([...likedAt.keys()]))
       .map((pl) => ({ ...pl, likedAt: likedAt.get(pl.id) ?? null }))
-      .sort((a, b) => (b.likedAt || '').localeCompare(a.likedAt || ''))
-      .slice(0, LIKED_LIMIT);
+      .sort((a, b) => (b.likedAt || '').localeCompare(a.likedAt || ''));
 
     const counts: Record<string, number> = await this.getLikeCounts(
       playlists.map((pl) => pl.id).join(','),
@@ -331,6 +235,7 @@ export class SignalsService {
       cover_url?: string;
       user_id?: string;
       created_at?: string;
+      now_playing_theme?: Record<string, unknown> | null;
       tracks?: Array<{
         id: string;
         youtube_video_id?: string;
@@ -339,10 +244,15 @@ export class SignalsService {
         sequence?: number;
       }>;
     };
-    const res = await supabaseRest<Row[]>(
-      `playlists?id=in.(${valid.join(',')})&is_public=eq.true` +
-        `&select=id,title,author,cover_url,user_id,created_at,tracks(id,youtube_video_id,custom_title,custom_artist,sequence)`,
-    );
+    const load = (columns: string) =>
+      supabaseRest<Row[]>(
+        `playlists?id=in.(${valid.join(',')})&is_public=eq.true` +
+          `&select=${columns},tracks(id,youtube_video_id,custom_title,custom_artist,sequence)`,
+      );
+    const columns = 'id,title,author,cover_url,user_id,created_at';
+    let res = await load(`${columns},now_playing_theme`);
+    // now_playing_theme 열이 없는 DB(SQL 실행 전)에서는 그 열만 빼고 읽는다
+    if (!res.ok) res = await load(columns);
     const rows = res.data || [];
     const authors = await this.listening.loadAuthorProfiles(
       rows.map((pl) => pl.user_id).filter((id): id is string => !!id),
@@ -377,26 +287,12 @@ export class SignalsService {
           createdAt: pl.created_at || null,
           trackCount: tracks.length,
           tracks,
+          ...(pl.now_playing_theme
+            ? { now_playing_theme: pl.now_playing_theme }
+            : {}),
         };
       })
       .filter((pl) => pl.tracks.length > 0);
-  }
-
-  private async loadLikedCurated(ids: string[]) {
-    if (ids.length === 0) return [];
-    const wanted = new Set(ids);
-    const all: CandidatePlaylist[] = await this.listening
-      .loadCuratedPlaylists()
-      .catch(() => []);
-    return all
-      .filter((pl) => wanted.has(pl.id))
-      .map(
-        ({ ownerId: _owner, recommendTab: _tab, season: _season, ...pl }) => ({
-          ...pl,
-          kind: 'curated' as const,
-          trackCount: pl.tracks.length,
-        }),
-      );
   }
 
   // ── 조회 기록 ──────────────────────────────────────────

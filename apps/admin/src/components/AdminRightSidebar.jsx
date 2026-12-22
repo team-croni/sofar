@@ -707,7 +707,7 @@ export default function AdminRightSidebar() {
                                 e,
                               )
                             }
-                            title="큐레이션 수록곡으로 1-Click 추가"
+                            title="편집 중인 플레이리스트에 추가"
                             leadingIcon={<Plus size={14} />}
                           />
                         )}

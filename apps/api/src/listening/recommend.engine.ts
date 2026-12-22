@@ -13,11 +13,7 @@
  * 새로 공유된 플레이리스트와 인기곡 몇 개를 섞어 새로운 음악도 만나게 한다.
  */
 
-import {
-  SeasonWindow,
-  seasonLengthDays,
-  titleMatchesOccasion,
-} from '../chart/season';
+import { titleMatchesOccasion } from '../chart/season';
 import { LtrFeatureValues, LtrWeights, scoreWithWeights } from './ltr';
 import {
   Arm,
@@ -68,14 +64,12 @@ export interface CandidateTrack {
 
 export interface CandidatePlaylist {
   id: string;
+  /**
+   * - shared: 사람이 만들어 공개한 플레이리스트 (리스너, 운영 계정, sofar 공식 계정 모두)
+   * - curated: 차트로 자동으로 만드는 장르별 인기곡 목록('cat-…')
+   */
   kind: 'curated' | 'shared';
-  /** 'admin' | 'curation_feed' 등 큐레이션 출처 */
-  source?: string | null;
-  /** sofar 플레이리스트 중 홈 '추천' 탭에 들어가는 것 (추천 분류 · '추천 탭에도 노출' · 외부 피드) */
-  recommendTab?: boolean;
   title: string;
-  /** 계절·기념일 큐레이션의 노출 기간. 기간 밖 플레이리스트는 서비스가 미리 뺀다 */
-  season?: SeasonWindow | null;
   ownerId?: string | null;
   /** 익명('익명의 리스너')으로 공유한 플레이리스트. 팔로우 가산점·이유를 붙이지 않는다 (채널과 연결되지 않게) */
   anonymous?: boolean;
@@ -155,7 +149,7 @@ export interface EngineInput {
   cf?: SimilarGroup[];
   /** 사용자가 '관심 없음'으로 표시한 곡 키·플레이리스트 ID·아티스트 */
   notInterested?: NotInterested;
-  /** 오늘 해당하는 계절·기념일 (기간이 짧은 것부터). 관리자가 기간을 정한 플레이리스트가 없을 때 쓴다 */
+  /** 오늘 해당하는 계절·기념일 (기간이 짧은 것부터) */
   occasions?: SeasonalInput[];
   /** 공개 플레이리스트별 반응 집계 (본인 제외, 사람 수 기준) */
   playlistStats?: Record<string, PlaylistStats>;
@@ -861,7 +855,7 @@ export function recommend(input: EngineInput): EngineOutput {
     input.now - (Date.parse(pl.createdAt || '') || 0) <
       FOLLOW_FRESH_DAYS * DAY_MS;
   const fresh = ownedOut
-    .filter((pl) => isRecommendTabPlaylist(pl) && !pickedPlIds.has(pl.id))
+    .filter((pl) => pl.kind === 'shared' && !pickedPlIds.has(pl.id))
     .sort(
       (a, b) =>
         Number(isFollowedFresh(b)) - Number(isFollowedFresh(a)) ||
@@ -875,9 +869,7 @@ export function recommend(input: EngineInput): EngineOutput {
       return `팔로우하는 ${name}님의 새 플레이리스트`;
     if ((statsOf(pl)?.likes_14d || 0) > 0)
       return '요즘 좋아요를 받는 플레이리스트';
-    return pl.kind === 'curated'
-      ? '새로 추가된 큐레이션'
-      : '새로 공유된 플레이리스트';
+    return '새로 공유된 플레이리스트';
   };
   for (const pl of fresh) {
     if (pickedPlaylists.length >= playlistLimit) break;
@@ -933,7 +925,6 @@ export function recommend(input: EngineInput): EngineOutput {
     scoredPlaylists,
     fresh,
     hiddenTracks,
-    hiddenPlaylists,
     playlists: input.playlists,
     occasions: input.occasions || [],
     items,
@@ -960,11 +951,12 @@ const SHELF_MIN_TRACKS = 4;
 const SHELF_MAX = 12;
 /** 홈에 보여 줄 곡 목록 최대 수 (너무 많으면 복잡해 보인다) */
 const MAX_TRACK_SHELVES = 5;
-/** 추천 플레이리스트(사용자 공유): 취향순 앞자리 수, 그 뒤에 끼우는 새 플레이리스트 수, 전체 최대 수 */
+/** 추천 플레이리스트(공유 플레이리스트): 취향순 앞자리 수, 그 뒤에 끼우는 새 플레이리스트 수, 전체 최대 수 */
 const LISTENER_TOP = 8;
 const LISTENER_FRESH = 4;
-const LISTENER_MAX = 16;
-/** 공유·외부 피드 플레이리스트가 이보다 적으면 sofar 플레이리스트(장르·테마)를 취향순으로 채운다. 웹은 12개 미만이면 장르 탭을 먼저 연다 (MIN_RECOMMENDED_DEFAULT) */
+/** 공유 플레이리스트가 홈에 나오는 곳은 이 목록뿐이라, 뒤로 밀린 것도 보이도록 넉넉히 준다 */
+const LISTENER_MAX = 30;
+/** 공유 플레이리스트가 이보다 적으면 장르별 인기곡 목록을 취향순으로 채운다. 웹은 12개 미만이면 장르 탭을 먼저 연다 (MIN_RECOMMENDED_DEFAULT) */
 const LISTENER_FILL_MIN = 12;
 
 interface ShelfContext {
@@ -978,21 +970,15 @@ interface ShelfContext {
   scoredPlaylists: { pl: CandidatePlaylist; score: number; reason: string }[];
   fresh: CandidatePlaylist[];
   hiddenTracks: Set<string>;
-  hiddenPlaylists: Set<string>;
-  /** 전체 플레이리스트 후보 (계절 플레이리스트를 찾는 데 쓴다) */
+  /** 전체 플레이리스트 (같이 담긴 곡을 찾는 데 쓴다) */
   playlists: CandidatePlaylist[];
   occasions: SeasonalInput[];
   /** 섞인 추천 목록 (바꾸지 않는다) */
   items: RecommendationItem[];
   statsOf: (pl: CandidatePlaylist) => PlaylistStats | undefined;
-  /** '새 플레이리스트' 자리의 추천 이유 (팔로우한 채널의 새 것 → 최근 좋아요 → 새로 공유/추가) */
+  /** '새 플레이리스트' 자리의 추천 이유 (팔로우한 채널의 새 것 → 최근 좋아요 → 새로 공유) */
   freshReason: (pl: CandidatePlaylist) => string;
 }
-
-const isRecommendTabPlaylist = (pl: CandidatePlaylist) =>
-  pl.kind === 'shared' ||
-  (pl.kind === 'curated' &&
-    (pl.recommendTab === true || pl.source === 'curation_feed'));
 
 /**
  * 홈에 보여 줄 목록(선반)을 나눈다. 앞에 올수록 클릭으로 이어질 가능성이 큰 목록이다.
@@ -1002,9 +988,9 @@ const isRecommendTabPlaylist = (pl: CandidatePlaylist) =>
  *           → 취향 저격 믹스 → 지금 인기(안 들어 본 곡) → 두 번째 아티스트 → 두 번째 기준 곡
  *   감상 기록이 없으면: 계절·기념일 → 지금 인기
  * 플레이리스트 목록('listeners', 홈 플레이리스트 섹션의 '추천' 탭):
- *   사용자가 공유한 플레이리스트와, sofar 플레이리스트 중 추천 분류·'추천 탭에도 노출'·외부 피드 큐레이션(curation_feed). 취향순 앞 8개 → 새로 공유/추가된 것 4개 → 나머지 취향순
- *   (sofar가 직접 만든 플레이리스트는 장르·테마 탭에 있으므로 보통은 넣지 않는다.
- *   단, 위 플레이리스트가 LISTENER_FILL_MIN개보다 적으면 취향순으로 뒤에 채운다)
+ *   공유 플레이리스트를 만든 사람(리스너·운영 계정·sofar)과 상관없이 같은 기준으로 고른다.
+ *   취향순 앞 8개 → 새로 공유된 것 4개 → 나머지 취향순.
+ *   LISTENER_FILL_MIN개보다 적으면 장르별 인기곡 목록을 취향순으로 뒤에 채운다
  *
  * 앞 목록에 나온 곡은 뒤 목록에 다시 넣지 않는다. 너무 짧은 목록은 만들지 않는다.
  * 목록에만 쓰인 곡·플레이리스트는 shelfItems로 따로 돌려준다 (items는 그대로 둔다).
@@ -1224,25 +1210,20 @@ function buildShelves(ctx: ShelfContext): {
   }));
 
   const listenerShelf = () => {
-    const scored = ctx.scoredPlaylists.filter((s) =>
-      isRecommendTabPlaylist(s.pl),
-    );
+    const scored = ctx.scoredPlaylists.filter((s) => s.pl.kind === 'shared');
     const pool = [
       ...scored.slice(0, LISTENER_TOP),
       ...freshPool.slice(0, LISTENER_FRESH),
       ...scored.slice(LISTENER_TOP),
       ...freshPool.slice(LISTENER_FRESH),
     ];
-    // 공유된 플레이리스트가 아직 적으면 목록이 비어 보이지 않도록 sofar 플레이리스트를 취향순으로 뒤에 채운다
+    // 공유된 플레이리스트가 아직 적으면 목록이 비어 보이지 않도록 장르별 인기곡 목록을 취향순으로 뒤에 채운다
     const listenerCount = new Set(pool.map((s) => s.pl.id)).size;
     const fill =
       listenerCount < LISTENER_FILL_MIN
         ? ctx.scoredPlaylists
             .filter(
-              (s) =>
-                !isRecommendTabPlaylist(s.pl) &&
-                !s.pl.season &&
-                !usedPlaylists.has(s.pl.id),
+              (s) => s.pl.kind !== 'shared' && !usedPlaylists.has(s.pl.id),
             )
             .slice(0, LISTENER_FILL_MIN - listenerCount)
         : [];
@@ -1254,38 +1235,10 @@ function buildShelves(ctx: ShelfContext): {
     );
   };
 
-  // 계절·기념일: 기간 중인 sofar 큐레이션(크리스마스 등). 겹치면 기간이 짧은(더 특별한) 것부터.
-  // 곡 순서는 자주 듣는 아티스트 → 안 들어 본 곡 → 원래 순서로 사람마다 다르게 보여 준다.
+  // 계절·기념일: 날짜에 맞춰 자동으로 만든다 (sofar에 있는 곡 중 제목이 맞는 곡 + 재료로 받은 곡).
+  // 순서: 자주 듣는 아티스트 → sofar에 있는 곡(국내 곡이 많다) → 인기 → 받은 순서.
   // 밴딧 팔이 아니라서 arm은 비워 둔다 (팔별 성과 집계에서 빠진다)
-  const seasonal = ctx.playlists
-    .filter(
-      (pl) =>
-        pl.kind === 'curated' && pl.season && !ctx.hiddenPlaylists.has(pl.id),
-    )
-    .sort(
-      (a, b) =>
-        seasonLengthDays(a.season as SeasonWindow) -
-        seasonLengthDays(b.season as SeasonWindow),
-    );
   const seasonShelf = () => {
-    for (const pl of seasonal) {
-      const ranked = pl.tracks
-        .map((t, i) => ({ c: candidates.get(trackKeyOf(t)), i }))
-        .filter((x): x is { c: TrackCandidate; i: number } => Boolean(x.c))
-        .sort(
-          (a, b) =>
-            b.c.artist - a.c.artist ||
-            Number(isNew(b.c)) - Number(isNew(a.c)) ||
-            a.i - b.i,
-        )
-        .map((x) => x.c);
-      const shelf = trackShelf(`season:${pl.id}`, pl.title, ranked, (c) =>
-        trackItem(c, pl.title),
-      );
-      if (shelf) return shelf;
-    }
-    // 관리자 플레이리스트가 없으면 날짜에 맞춰 자동으로: sofar에 있는 곡 중 제목이 맞는 곡 + Last.fm 태그 인기곡.
-    // 순서: 자주 듣는 아티스트 → sofar에 있는 곡(국내 곡이 많다) → 인기 → 태그 순위
     for (const occasion of ctx.occasions) {
       const pool = new Map<
         string,

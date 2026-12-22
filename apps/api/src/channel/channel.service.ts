@@ -28,6 +28,8 @@ export interface ChannelPlaylist {
   createdAt: string | null;
   trackCount: number;
   likeCount: number;
+  /** 만든 사람이 정한 재생 화면 꾸미기 (없으면 기본 화면) */
+  now_playing_theme?: Record<string, unknown>;
   tracks: Array<{
     id: string;
     youtube_video_id?: string;
@@ -81,6 +83,7 @@ type PlaylistRow = {
   author?: string | null;
   cover_url?: string | null;
   created_at?: string | null;
+  now_playing_theme?: Record<string, unknown> | null;
   tracks?: Array<{
     id: string;
     youtube_video_id?: string;
@@ -129,13 +132,7 @@ export class ChannelService {
     // '공유 플레이리스트에 닉네임 표시'를 끈 사람의 플레이리스트는 채널에 묶어 보여 주지 않는다
     const showOnChannel = profile.preferences?.showNicknameOnShared !== false;
     const playlistRows = showOnChannel
-      ? ((
-          await supabaseRest<PlaylistRow[]>(
-            `playlists?user_id=eq.${encodeURIComponent(profile.id)}&is_public=eq.true` +
-              `&select=id,title,author,cover_url,created_at,tracks(id,youtube_video_id,custom_title,custom_artist,sequence)` +
-              `&order=created_at.desc&limit=100`,
-          )
-        ).data ?? [])
+      ? await this.loadPublicPlaylists(profile.id)
       : [];
 
     const visible = playlistRows.filter(
@@ -167,6 +164,9 @@ export class ChannelService {
         createdAt: pl.created_at || null,
         trackCount: tracks.length,
         likeCount: likeCounts.get(String(pl.id)) ?? 0,
+        ...(pl.now_playing_theme
+          ? { now_playing_theme: pl.now_playing_theme }
+          : {}),
         tracks,
       };
     });
@@ -189,6 +189,20 @@ export class ChannelService {
     if (this.cache.size > 2000) this.cache.clear();
     this.cache.set(handle, { at: Date.now(), value, userId: profile.id });
     return value;
+  }
+
+  private async loadPublicPlaylists(userId: string): Promise<PlaylistRow[]> {
+    const load = (columns: string) =>
+      supabaseRest<PlaylistRow[]>(
+        `playlists?user_id=eq.${encodeURIComponent(userId)}&is_public=eq.true` +
+          `&select=${columns},tracks(id,youtube_video_id,custom_title,custom_artist,sequence)` +
+          `&order=created_at.desc&limit=100`,
+      );
+    const columns = 'id,title,author,cover_url,created_at';
+    let res = await load(`${columns},now_playing_theme`);
+    // now_playing_theme 열이 없는 DB(SQL 실행 전)에서는 그 열만 빼고 읽는다
+    if (!res.ok) res = await load(columns);
+    return res.data ?? [];
   }
 
   /** 보는 사람 기준 상태: 이 채널을 팔로우하고 있는지, 내 채널인지 */

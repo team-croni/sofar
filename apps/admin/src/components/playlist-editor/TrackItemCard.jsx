@@ -7,6 +7,7 @@ import { setDragGhost, isYoutubeVideoDrag } from '../../utils/dragUtils';
 export default function TrackItemCard({ track, idx }) {
   const {
     formData,
+    tracksLocked,
     dropTargetIndex,
     setDraggingTrackIndex,
     setDropTargetIndex,
@@ -30,39 +31,45 @@ export default function TrackItemCard({ track, idx }) {
   return (
     <div
       className={`track-item-card ${isTargetAbove ? 'drop-target-above' : ''} ${isTargetBelow ? 'drop-target-below' : ''} ${isVideoTarget ? 'video-drop-target' : ''}`}
-      onDragOver={(e) => handleTrackDragOver(e, idx)}
+      onDragOver={tracksLocked ? undefined : (e) => handleTrackDragOver(e, idx)}
       onDragLeave={(e) => {
         if (isVideoTarget && !e.currentTarget.contains(e.relatedTarget)) {
           setVideoDropTrackIndex(null);
         }
       }}
-      onDrop={(e) => (isYoutubeVideoDrag(e) ? handleDropVideoOnTrack(e, idx) : handleDropTrack(e))}
+      onDrop={
+        tracksLocked
+          ? undefined
+          : (e) => (isYoutubeVideoDrag(e) ? handleDropVideoOnTrack(e, idx) : handleDropTrack(e))
+      }
     >
       {isVideoTarget && <div className="video-drop-hint">놓으면 이 곡의 영상이 바뀝니다</div>}
-      <div
-        className="card-drag-handle"
-        title="드래그하여 순서 변경"
-        draggable="true"
-        onDragStart={(e) => {
-          e.stopPropagation();
-          const dragData = {
-            type: 'reorder-track',
-            fromIndex: idx,
-          };
-          e.dataTransfer.setData('application/json', JSON.stringify(dragData));
-          e.dataTransfer.setData('text/plain', JSON.stringify(dragData));
-          e.dataTransfer.effectAllowed = 'copyMove';
-          setDraggingTrackIndex(idx);
-          setDragGhost(e, track);
-        }}
-        onDragEnd={() => {
-          setDraggingTrackIndex(null);
-          setDropTargetIndex(null);
-          setIsDragOverDropZone(false);
-        }}
-      >
-        <GripVertical size={16} />
-      </div>
+      {!tracksLocked && (
+        <div
+          className="card-drag-handle"
+          title="드래그하여 순서 변경"
+          draggable="true"
+          onDragStart={(e) => {
+            e.stopPropagation();
+            const dragData = {
+              type: 'reorder-track',
+              fromIndex: idx,
+            };
+            e.dataTransfer.setData('application/json', JSON.stringify(dragData));
+            e.dataTransfer.setData('text/plain', JSON.stringify(dragData));
+            e.dataTransfer.effectAllowed = 'copyMove';
+            setDraggingTrackIndex(idx);
+            setDragGhost(e, track);
+          }}
+          onDragEnd={() => {
+            setDraggingTrackIndex(null);
+            setDropTargetIndex(null);
+            setIsDragOverDropZone(false);
+          }}
+        >
+          <GripVertical size={16} />
+        </div>
+      )}
       <div className="track-number">{idx + 1}</div>
 
       <div
@@ -84,16 +91,18 @@ export default function TrackItemCard({ track, idx }) {
         </div>
       </div>
 
-      <Button
-        variant="danger"
-        size="sm"
-        onClick={(e) => {
-          e.stopPropagation();
-          handleRemoveTrack(idx);
-        }}
-        title="곡 삭제"
-        leadingIcon={<Trash2 size={14} />}
-      />
+      {!tracksLocked && (
+        <Button
+          variant="danger"
+          size="sm"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleRemoveTrack(idx);
+          }}
+          title="곡 삭제"
+          leadingIcon={<Trash2 size={14} />}
+        />
+      )}
     </div>
   );
 }

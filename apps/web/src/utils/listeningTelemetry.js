@@ -79,7 +79,8 @@ function describeSource(playingSource, track, myPlaylistTracks) {
     }
     if (data.isRecommendContext) return { sourceType: 'recommend', sourceId: data.id };
     if (data.isChartContext) return { sourceType: 'chart', sourceId: data.id };
-    if (data.playlistSource === 'category' || data.category || data.recommendKind === 'curated') {
+    // 장르별 인기곡 목록 (통계에서는 예전부터 'curated'로 부른다)
+    if (data.category === 'genre') {
       return { sourceType: 'curated', sourceId: data.id };
     }
     return { sourceType: 'shared', sourceId: data.id };

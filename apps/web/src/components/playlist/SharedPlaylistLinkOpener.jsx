@@ -62,6 +62,7 @@ export default function SharedPlaylistLinkOpener() {
         cover: pl.cover_url || null,
         trackCount: tracks.length,
         tracks,
+        now_playing_theme: pl.now_playing_theme || null,
         openSource: 'share_link',
         _openedAt: Date.now(),
       });

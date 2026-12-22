@@ -392,7 +392,7 @@ export default function UsersPage() {
               />
             </div>
           </div>
-          {/* ── Standalone Table Card (Matching CurationsPage .admin-table-card) ── */}
+          {/* ── Standalone Table Card (Matching PlaylistsPage .admin-table-card) ── */}
           <div className="users-table-card">
               {isUsersLoading && users.length === 0 ? (
                 <PageLoading message="사용자 목록을 불러오고 있습니다" />

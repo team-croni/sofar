@@ -15,9 +15,9 @@ describe('Curation feed (e2e)', () => {
   const repo = {
     getSettings: jest.fn().mockResolvedValue(null),
     saveSettings: jest.fn(),
-    findByExternalId: jest.fn().mockResolvedValue(null),
-    insertPlaylist: jest.fn(async (row: { id: string }) => row.id),
-    updatePlaylist: jest.fn(),
+    findRecord: jest.fn().mockResolvedValue(null),
+    insertRecord: jest.fn(),
+    createPlaylist: jest.fn(async () => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
   };
 
   beforeAll(async () => {

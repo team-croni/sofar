@@ -24,7 +24,7 @@ import './AdminSidebar.css';
 const WEB_URL = import.meta.env.VITE_WEB_URL || 'http://localhost:5173';
 
 export default function AdminSidebar({
-  activeTab = 'all',
+  activeTab = 'shared',
   onTabChange,
   counts: countsProp,
   onLogout,
@@ -35,14 +35,14 @@ export default function AdminSidebar({
 
   const isCollapsed = admin.isSidebarCollapsed;
   const setIsCollapsed = admin.setIsSidebarCollapsed;
-  const isCurationSubmenuOpen = admin.isCurationSubmenuOpen;
-  const setIsCurationSubmenuOpen = admin.setIsCurationSubmenuOpen;
+  const isPlaylistMenuOpen = admin.isPlaylistMenuOpen;
+  const setIsPlaylistMenuOpen = admin.setIsPlaylistMenuOpen;
 
   const displayCounts = countsProp || admin.counts;
   const handleLogoutAction = onLogout || admin.logout;
 
   const isDashboardPage = location.pathname === '/';
-  const isCurationsPage = location.pathname === '/curations';
+  const isPlaylistsPage = location.pathname === '/playlists';
   const isSearchRankingPage = location.pathname === '/search-ranking';
   const isUsersPage = location.pathname === '/users';
   const isRecommendationPage = location.pathname === '/recommendation';
@@ -67,23 +67,23 @@ export default function AdminSidebar({
 
 
   const handleNavClick = (tabId) => {
-    if (isCurationsPage && onTabChange) {
+    if (isPlaylistsPage && onTabChange) {
       onTabChange(tabId);
     } else {
-      navigate(`/curations?category=${tabId}`);
+      navigate(`/playlists?tab=${tabId}`);
     }
   };
 
-  const handleCurationMenuClick = () => {
+  const handlePlaylistMenuClick = () => {
     if (isCollapsed) {
-      handleNavClick('all');
+      handleNavClick('shared');
     } else {
-      if (!isCurationsPage) {
-        navigate('/curations');
-        setIsCurationSubmenuOpen(true);
+      if (!isPlaylistsPage) {
+        navigate('/playlists');
+        setIsPlaylistMenuOpen(true);
       } else {
-        // 큐레이션 페이지에서 이미 메뉴가 열려있는데 또 클릭한 경우 토글
-        setIsCurationSubmenuOpen((prev) => !prev);
+        // 플레이리스트 페이지에서 이미 메뉴가 열려있는데 또 클릭한 경우 토글
+        setIsPlaylistMenuOpen((prev) => !prev);
       }
     }
   };
@@ -94,24 +94,9 @@ export default function AdminSidebar({
 
   const navSubItems = [
     {
-      id: 'all',
-      label: '전체 큐레이션',
-      count: displayCounts.all,
-    },
-    {
-      id: 'theme',
-      label: '테마별 큐레이션',
-      count: displayCounts.theme,
-    },
-    {
-      id: 'genre',
-      label: '장르별 큐레이션',
-      count: displayCounts.genre,
-    },
-    {
-      id: 'recommend',
-      label: '추천 탭 큐레이션',
-      count: displayCounts.recommend,
+      id: 'shared',
+      label: '공유 플레이리스트',
+      count: displayCounts.shared,
     },
     {
       id: 'review',
@@ -120,10 +105,9 @@ export default function AdminSidebar({
       pending: displayCounts.review,
     },
     {
-      id: 'user_shared',
-      label: '공유 플레이리스트',
-      count: displayCounts.user_shared,
-      highlight: true,
+      id: 'genre',
+      label: '장르 차트',
+      count: displayCounts.genre,
     },
   ];
 
@@ -176,19 +160,19 @@ export default function AdminSidebar({
             </div>
           </button>
 
-          {/* 큐레이션 관리 */}
+          {/* 플레이리스트 관리 */}
           <div
-            className={`admin-snb-item ${isCurationsPage ? 'active' : ''}`}
-            onClick={handleCurationMenuClick}
+            className={`admin-snb-item ${isPlaylistsPage ? 'active' : ''}`}
+            onClick={handlePlaylistMenuClick}
             role="button"
             tabIndex={0}
-            title={isCollapsed ? '큐레이션 관리' : undefined}
+            title={isCollapsed ? '플레이리스트 관리' : undefined}
           >
             <div className="admin-snb-item-left">
               <span className="admin-snb-item-icon">
                 <ListMusic size={18} />
               </span>
-              <span className="admin-snb-item-label">큐레이션 관리</span>
+              <span className="admin-snb-item-label">플레이리스트 관리</span>
             </div>
             {!isCollapsed && (
               <div className="admin-snb-item-right">
@@ -198,27 +182,25 @@ export default function AdminSidebar({
                   onClick={(e) => {
                     e.stopPropagation();
                     e.preventDefault();
-                    setIsCurationSubmenuOpen((prev) => !prev);
+                    setIsPlaylistMenuOpen((prev) => !prev);
                   }}
-                  title={isCurationSubmenuOpen ? '메뉴 접기' : '메뉴 펼치기'}
-                  aria-label={isCurationSubmenuOpen ? '메뉴 접기' : '메뉴 펼치기'}
+                  title={isPlaylistMenuOpen ? '메뉴 접기' : '메뉴 펼치기'}
+                  aria-label={isPlaylistMenuOpen ? '메뉴 접기' : '메뉴 펼치기'}
                 >
-                  {isCurationSubmenuOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                  {isPlaylistMenuOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                 </button>
               </div>
             )}
           </div>
 
-          {!isCollapsed && isCurationSubmenuOpen && (
+          {!isCollapsed && isPlaylistMenuOpen && (
             <div className="admin-snb-submenu">
               {navSubItems.map((sub) => {
-                const isActive = isCurationsPage && activeTab === sub.id;
+                const isActive = isPlaylistsPage && activeTab === sub.id;
                 return (
                   <button
                     key={sub.id}
-                    className={`admin-snb-subitem ${isActive ? 'active' : ''} ${
-                      sub.highlight ? 'highlight' : ''
-                    }`}
+                    className={`admin-snb-subitem ${isActive ? 'active' : ''}`}
                     onClick={() => handleNavClick(sub.id)}
                   >
                     <span className="admin-snb-subitem-label">

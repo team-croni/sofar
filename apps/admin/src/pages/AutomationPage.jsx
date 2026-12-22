@@ -375,7 +375,7 @@ export default function AutomationPage() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json?.message || `HTTP ${res.status}`);
       showSuccessToast(
-        `${keyLabel(pickedKey)}${optionSummary ? ` (${optionSummary})` : ''} — 1분 안팎으로 외부 피드에 들어옵니다.`,
+        `${keyLabel(pickedKey)}${optionSummary ? ` (${optionSummary})` : ''} — 1분 안팎으로 검토 대기에 들어옵니다.`,
         '요청 완료',
       );
       setPicked({});
@@ -470,7 +470,7 @@ export default function AutomationPage() {
               <KpiCard
                 label="피드"
                 value={form.enabled ? '받는 중' : '꺼짐'}
-                subText={form.autoPublish ? '받자마자 게시' : '제목 정하고 게시'}
+                subText={form.autoPublish ? '받자마자 공개' : '제목 정하고 공개'}
                 tagText={form.enabled ? '켜짐' : '꺼짐'}
                 tagVariant={form.enabled ? 'success' : 'default'}
                 topRight={<Rss size={18} />}
@@ -498,7 +498,7 @@ export default function AutomationPage() {
             <SectionCard
               title="플레이리스트 만들기"
               description={
-                <span title="태그 하나는 그 카테고리로, 여러 개는 모든 태그에 맞는 곡으로 만듭니다. 피드 발신자가 1분 안팎으로 만들어 승인 대기로 보냅니다.">
+                <span title="태그 하나는 그 카테고리로, 여러 개는 모든 태그에 맞는 곡으로 만듭니다. 피드 발신자가 1분 안팎으로 만들어 검토 대기로 보냅니다.">
                   태그를 골라 새 플레이리스트를 요청합니다. 종류마다 하나, 최대 {MAX_COMBO_TAGS}개.
                 </span>
               }
@@ -813,7 +813,7 @@ export default function AutomationPage() {
                               </td>
                               <td>
                                 {r.status === 'done' ? (
-                                  <button type="button" className="auto-link" onClick={() => navigate('/curations?category=review')}>
+                                  <button type="button" className="auto-link" onClick={() => navigate('/playlists?tab=review')}>
                                     검토 대기에서 보기
                                   </button>
                                 ) : r.status === 'failed' ? (
@@ -848,8 +848,8 @@ export default function AutomationPage() {
               className={publishOff ? 'is-off' : ''}
               title="자동 발행"
               description={
-                <span title="같은 컨셉은 3일 쉬고, 최근 2주 안에 쓴 곡은 뒤로 미룹니다. 받은 플레이리스트는 외부 피드에서 제목을 정해 게시합니다.">
-                  매일 07:00에 새 플레이리스트를 만들어 승인 대기로 보냅니다.
+                <span title="같은 컨셉은 3일 쉬고, 최근 2주 안에 쓴 곡은 뒤로 미룹니다. 받은 플레이리스트는 검토 대기에서 제목을 정해 게시합니다.">
+                  매일 07:00에 새 플레이리스트를 만들어 검토 대기로 보냅니다.
                 </span>
               }
               actions={
@@ -940,7 +940,7 @@ export default function AutomationPage() {
                                   id={`feed-cat-${c.key}`}
                                   size="sm"
                                   placeholder="제목 (선택)"
-                                  title="비우면 게시할 때 정합니다"
+                                  title="비우면 공개할 때 정합니다"
                                   value={c.title || ''}
                                   maxLength={60}
                                   onChange={(e) => updateCategory(i, { title: e.target.value })}
@@ -993,7 +993,7 @@ export default function AutomationPage() {
                 <SettingRow htmlFor="feed-enabled" label="피드 받기" hint="끄면 만들기·자동 발행으로 오는 플레이리스트를 받지 않습니다">
                   <Checkbox id="feed-enabled" checked={form.enabled} onChange={(e) => update({ enabled: e.target.checked })} />
                 </SettingRow>
-                <SettingRow htmlFor="feed-auto-publish" label="받자마자 게시" hint="끄면 외부 피드에서 제목을 정해 직접 게시합니다">
+                <SettingRow htmlFor="feed-auto-publish" label="받자마자 공개" hint="끄면 검토 대기에서 제목을 정해 직접 공개합니다">
                   <Checkbox
                     id="feed-auto-publish"
                     checked={form.autoPublish}

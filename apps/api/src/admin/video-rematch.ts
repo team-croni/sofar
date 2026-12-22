@@ -1,10 +1,11 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ChartService } from '../chart/chart.service';
 import { scoreAudioCandidate } from '../chart/youtube-match';
+import { supabaseRest } from '../listening/supabase-rest';
 import { findKoreanName, KoreanName } from './korean-metadata';
 
 /**
- * 큐레이션 플레이리스트 수록곡의 유튜브 영상을 현재 매칭 규칙으로 다시 고른다.
+ * 공유 플레이리스트(운영 계정·sofar) 수록곡의 유튜브 영상을 현재 매칭 규칙으로 다시 고른다.
  * 미리보기(바뀔 곡 목록)와 적용을 나눠, 관리자가 목록을 확인한 변경만 저장한다.
  */
 
@@ -92,50 +93,42 @@ const norm = (s: string) =>
     .replace(/\([^)]*\)|\[[^\]]*\]/g, '')
     .replace(/[^0-9a-z가-힣]/g, '');
 
+/** 저장된 수록곡 (tracks) */
+interface SavedTrack {
+  id: string;
+  custom_title: string | null;
+  custom_artist: string | null;
+  youtube_video_id: string;
+}
+
 @Injectable()
 export class VideoRematchService {
   private readonly logger = new Logger(VideoRematchService.name);
 
   constructor(private readonly chartService: ChartService) {}
 
-  private getSupabase() {
-    const url = process.env.SUPABASE_URL || '';
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-    return {
-      url,
-      headers: {
-        apikey: key,
-        Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        Prefer: 'return=representation',
-      },
-      ok: Boolean(url && key),
-    };
-  }
-
   private async loadPlaylist(
     id: string,
-  ): Promise<{ id: string; title: string; tracks: any[] }> {
-    if (!id || id.startsWith('cat-')) {
-      throw new BadRequestException(
-        '실시간 차트와 연동된 시스템 장르 플레이리스트는 다시 매칭할 수 없습니다.',
-      );
-    }
-    const sb = this.getSupabase();
-    if (!sb.ok) throw new BadRequestException('DB 설정이 없습니다.');
-    const res = await fetch(
-      `${sb.url}/rest/v1/curated_playlists?id=eq.${encodeURIComponent(id)}&select=id,title,tracks`,
-      { headers: sb.headers },
+  ): Promise<{ id: string; title: string; tracks: SavedTrack[] }> {
+    const res = await supabaseRest<
+      Array<{
+        id: string;
+        title: string | null;
+        tracks: Array<SavedTrack & { sequence: number | null }>;
+      }>
+    >(
+      `playlists?id=eq.${encodeURIComponent(id)}&select=id,title,tracks(id,custom_title,custom_artist,youtube_video_id,sequence)`,
     );
     if (!res.ok)
       throw new BadRequestException('플레이리스트를 불러오지 못했습니다.');
-    const rows = await res.json();
-    if (!rows?.[0]) throw new BadRequestException('플레이리스트가 없습니다.');
+    const row = res.data?.[0];
+    if (!row) throw new BadRequestException('플레이리스트가 없습니다.');
     return {
-      id: rows[0].id,
-      title: rows[0].title || '',
-      tracks: Array.isArray(rows[0].tracks) ? rows[0].tracks : [],
+      id: row.id,
+      title: row.title || '',
+      tracks: (row.tracks || [])
+        .slice()
+        .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0)),
     };
   }
 
@@ -164,13 +157,16 @@ export class VideoRematchService {
     }
   }
 
-  private async rematchTrack(track: any, index: number): Promise<RematchItem> {
-    const title = String(track?.custom_title || track?.title || '').trim();
-    const artist = String(track?.custom_artist || track?.artist || '').trim();
-    const currentVideoId = String(track?.youtube_video_id || '');
+  private async rematchTrack(
+    track: SavedTrack,
+    index: number,
+  ): Promise<RematchItem> {
+    const title = (track.custom_title || '').trim();
+    const artist = (track.custom_artist || '').trim();
+    const currentVideoId = track.youtube_video_id || '';
     const base: RematchItem = {
       index,
-      trackId: track?.id ? String(track.id) : null,
+      trackId: track.id,
       title,
       artist,
       status: 'no_result',
@@ -194,10 +190,8 @@ export class VideoRematchService {
     if (mapping?.youtube_video_id) return { ...withRename, status: 'mapped' };
 
     const durationSec =
-      Number(track?.durationSec) > 0
-        ? Math.round(Number(track.durationSec))
-        : rename?.durationSec ||
-          (await this.originalDuration(searchTitle, searchArtist));
+      rename?.durationSec ||
+      (await this.originalDuration(searchTitle, searchArtist));
     const query = `${searchTitle} ${searchArtist}`.trim();
     const results: any[] = await this.chartService.searchYoutubeKeyless(
       query,
@@ -287,25 +281,24 @@ export class VideoRematchService {
       throw new BadRequestException('적용할 변경이 없습니다.');
     }
     const playlist = await this.loadPlaylist(playlistId);
-    const tracks = playlist.tracks.map((t) => ({ ...t }));
     let applied = 0;
     let skipped = 0;
 
     for (const c of changes) {
-      const t = tracks[c?.index];
+      const t = playlist.tracks[c?.index];
       if (!t) {
         skipped++;
         continue;
       }
-      const curTitle = String(t.custom_title || t.title || '').trim();
-      const curArtist = String(t.custom_artist || t.artist || '').trim();
+      const curTitle = (t.custom_title || '').trim();
+      const curArtist = (t.custom_artist || '').trim();
       const wantsVideo = Boolean(c.to);
       const wantsRename = Boolean(c.title && c.artist);
       // 미리보기 뒤에 그 곡이 바뀌었으면(영상·이름이 미리보기 때와 다르면) 건너뛴다
       const videoOk =
         !wantsVideo ||
         (VIDEO_ID.test(String(c.to)) &&
-          String(t.youtube_video_id || '') === String(c.from || ''));
+          (t.youtube_video_id || '') === String(c.from || ''));
       const renameOk =
         !wantsRename ||
         (curTitle === String(c.fromTitle || '').trim() &&
@@ -315,17 +308,10 @@ export class VideoRematchService {
         continue;
       }
 
-      if (wantsVideo) {
-        const oldId = String(t.youtube_video_id || '');
-        t.youtube_video_id = c.to;
-        // 유튜브 썸네일을 쓰던 곡만 새 영상 썸네일로 바꾸고, 앨범 커버는 그대로 둔다
-        for (const key of ['thumbnail', 'artwork', 'cover']) {
-          if (oldId && typeof t[key] === 'string' && t[key].includes(oldId)) {
-            t[key] = t[key].split(oldId).join(c.to);
-          }
-        }
-      }
-
+      const patch: Record<string, unknown> = {};
+      // 가사 싱크는 영상마다 다르므로 영상을 바꾸면 처음으로 되돌린다
+      if (wantsVideo)
+        Object.assign(patch, { youtube_video_id: c.to, lyric_offset: 0 });
       if (wantsRename) {
         const title = String(c.title).trim();
         const artist = String(c.artist).trim();
@@ -340,37 +326,31 @@ export class VideoRematchService {
             durationSec: mapping.durationSec || 0,
           });
         }
-        t.custom_title = title;
-        t.custom_artist = artist;
-        if (typeof t.searchQuery === 'string' && t.searchQuery) {
-          t.searchQuery = `${artist} ${title}`;
-        }
+        Object.assign(patch, { custom_title: title, custom_artist: artist });
+      }
+      const res = await supabaseRest(
+        `tracks?id=eq.${encodeURIComponent(t.id)}`,
+        {
+          method: 'PATCH',
+          headers: { Prefer: 'return=minimal' },
+          body: JSON.stringify(patch),
+        },
+      );
+      if (!res.ok) {
+        this.logger.error(`[Rematch] Save failed: ${res.status} ${res.error}`);
+        throw new BadRequestException(
+          applied > 0
+            ? `${applied}곡을 바꾼 뒤 저장하지 못했습니다. 다시 매칭해 주세요.`
+            : '변경을 저장하지 못했습니다.',
+        );
       }
       applied++;
     }
 
-    if (applied > 0) {
-      const sb = this.getSupabase();
-      const res = await fetch(
-        `${sb.url}/rest/v1/curated_playlists?id=eq.${encodeURIComponent(playlist.id)}`,
-        {
-          method: 'PATCH',
-          headers: sb.headers,
-          body: JSON.stringify({
-            tracks,
-            updated_at: new Date().toISOString(),
-          }),
-        },
-      );
-      if (!res.ok) {
-        const text = await res.text();
-        this.logger.error(`[Rematch] Save failed: ${res.status} ${text}`);
-        throw new BadRequestException('변경을 저장하지 못했습니다.');
-      }
+    if (applied > 0)
       this.logger.log(
         `[Rematch] ${playlist.id}: ${applied}곡 변경, ${skipped}곡 건너뜀`,
       );
-    }
     return { playlistId: playlist.id, applied, skipped };
   }
 }

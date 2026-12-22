@@ -379,79 +379,52 @@ describe('recommend.engine shelves', () => {
     expect(out.shelves.some((s) => s.id.startsWith('artist:'))).toBe(false);
   });
 
-  it('puts listener-shared and curation_feed playlists first in the listeners shelf, then fills with sofar playlists', () => {
-    const feedPl: CandidatePlaylist = {
-      id: 'cf:genre:indie',
-      kind: 'curated',
-      source: 'curation_feed',
-      title: '인디 피드',
+  it('puts shared playlists first in the listeners shelf, then fills with genre charts', () => {
+    // sofar 공식 계정이 만든 것도 다른 공유 플레이리스트와 똑같이 다룬다
+    const official: CandidatePlaylist = {
+      id: 'sofar-pick',
+      kind: 'shared',
+      author: 'sofar',
+      ownerId: 'official',
+      title: '오후 4시에 듣는 팝',
       tracks: [t('밤편지', 'IU'), t('좋은 날', 'IU')],
     };
     const input = shelfInput({ history, similar });
     const out = recommend({
       ...input,
-      playlists: [feedPl, ...input.playlists],
+      playlists: [...input.playlists, official],
     });
     const listeners = out.shelves.find((s) => s.id === 'listeners');
     expect(listeners).toMatchObject({ type: 'playlist' });
-    // shared + curation_feed가 먼저, 내 플레이리스트는 빠진다
+    // 공유 플레이리스트가 취향순으로 먼저, 내 플레이리스트는 빠진다
     expect(listeners?.itemIds.slice(0, 2)).toEqual([
-      'curated:cf:genre:indie',
+      'shared:sofar-pick',
       'shared:fresh',
     ]);
     expect(listeners?.itemIds).not.toContain('shared:mine');
-    // 12개보다 적으므로 sofar 플레이리스트가 뒤에 채워진다
+    // 12개보다 적으므로 장르별 인기곡 목록이 뒤에 채워진다
     const rest = listeners?.itemIds.slice(2) || [];
     expect(rest.length).toBeGreaterThan(0);
     expect(rest.every((id) => id.startsWith('curated:'))).toBe(true);
     expect(out.shelves.filter((s) => s.type === 'playlist')).toHaveLength(1);
   });
 
-  it('treats admin playlists marked for the recommend tab like shared ones', () => {
-    const pick: CandidatePlaylist = {
-      id: 'sofar-pick',
-      kind: 'curated',
-      source: 'admin',
-      recommendTab: true,
-      title: '추천 전용',
-      tracks: [t('라일락', 'IU'), t('에잇', 'IU')],
-    };
-    const input = shelfInput({ history, similar });
-    const out = recommend({ ...input, playlists: [pick, ...input.playlists] });
-    const listeners = out.shelves.find((s) => s.id === 'listeners');
-    const ids = listeners?.itemIds || [];
-    // 추천 탭용으로 표시한 sofar 플레이리스트는 채우기(맨 뒤)가 아니라 앞쪽 후보에 들어간다
-    expect(ids.indexOf('curated:sofar-pick')).toBeGreaterThanOrEqual(0);
-    expect(ids.indexOf('curated:sofar-pick')).toBeLessThan(
-      ids.indexOf('curated:iu-best'),
-    );
-  });
-
-  it('puts an in-season playlist right after the top artist', () => {
-    const xmas: CandidatePlaylist = {
-      id: 'xmas',
-      kind: 'curated',
-      title: '크리스마스 분위기',
-      season: { start: '12-01', end: '12-26' },
-      tracks: [
-        t('Last Christmas', 'Wham!'),
-        t('All I Want', 'Mariah'),
-        t('Snowman', 'Sia'),
-        t('Santa Tell Me', 'Ariana'),
-        t('겨울 캐럴', 'IU'),
-      ],
-    };
-    const input = shelfInput({ history, similar });
-    const out = recommend({ ...input, playlists: [xmas, ...input.playlists] });
-    expect(out.shelves[1]).toMatchObject({
-      id: 'season:xmas',
-      title: '크리스마스 분위기',
-      type: 'track',
+  it('does not fill the listeners shelf when there are enough shared playlists', () => {
+    const shared: CandidatePlaylist[] = Array.from({ length: 12 }, (_, i) => ({
+      id: `s${i}`,
+      kind: 'shared',
+      title: `공유 ${i}`,
+      createdAt: daysAgo(i),
+      tracks: [t(`Song${i}`, `Artist${i}`)],
+    }));
+    const input = shelfInput();
+    const out = recommend({
+      ...input,
+      playlists: [...input.playlists, ...shared],
     });
-    const season = out.shelves[1].itemIds;
-    // 자주 듣는 IU가 부른 곡은 아티스트 목록에 먼저 들어가 계절 목록에서는 빠진다
-    expect(season).not.toContain(`track:${trackKeyOf(t('겨울 캐럴', 'IU'))}`);
-    expect(season).toHaveLength(4);
+    const ids = out.shelves.find((s) => s.id === 'listeners')?.itemIds || [];
+    expect(ids).toHaveLength(13); // 공유 12개 + fresh
+    expect(ids.every((id) => id.startsWith('shared:'))).toBe(true);
   });
 
   it('builds an automatic occasion shelf from catalog titles and tag tracks', () => {
