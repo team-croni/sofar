@@ -261,7 +261,7 @@ export default function PlaylistModal({
                     <span className="pe-section-title">커버 문구</span>
                     <span className="pe-section-desc">
                       {coverUrl.trim()
-                        ? '커버 이미지 위에 PLAYLIST 문구를 얹습니다.'
+                        ? '커버 이미지 위에 문구를 얹습니다. 일부 모양은 직접 쓸 수 있습니다.'
                         : '커버 이미지를 고르면 문구를 넣을 수 있습니다.'}
                     </span>
                   </div>
