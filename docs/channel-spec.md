@@ -19,7 +19,8 @@
 | 가입 연월 | |
 | 공개 플레이리스트 | 익명('익명의 리스너')으로 공유한 것과 곡이 없는 것은 제외 |
 | 플레이리스트·곡·받은 좋아요 수 | 좋아요는 `get_playlist_signal_stats`와 같은 기준 (가입 3일 이상 계정만) |
-| 팔로워·팔로잉 수와 목록 | **내 채널에서만** 보입니다. 목록은 최근 순 100명까지, 핸들이 있는 계정만 |
+| 팔로워 수 | API가 누구에게나 줍니다. 모바일 앱은 모든 채널에 보여 주고, 웹은 아직 내 채널에서만 보여 줍니다 |
+| 팔로잉 수, 팔로워·팔로잉 목록 | **내 채널에서만** 보입니다. 목록은 최근 순 100명까지, 핸들이 있는 계정만 |
 
 머리 배경: 프로필 이미지의 대표 색 한 가지를 어두운 톤(OKLCH 밝기 0.36, 채도 최대 0.075)으로 깔고 아래로 페이지 배경에 녹입니다. 이미지가 없으면 기본 아바타의 대표 색(기본 아바타 색은 계정 ID로 정해 계정마다 고정, API `avatarColor`·`authorColor`, 익명 공유에는 보내지 않음), 이미지를 읽지 못하면(CORS) 무채색입니다. 밝기를 고정해 어떤 이미지여도 이름·핸들이 잘 읽힙니다 (`utils/channelTone.js`).
 
@@ -33,7 +34,7 @@
 ## 4. 팔로우
 - 로그인한 리스너는 다른 채널을 팔로우할 수 있습니다. 내 채널은 팔로우할 수 없습니다 (API와 DB CHECK 둘 다).
 - 다른 사람 채널 머리의 `팔로우` 버튼. 팔로우 중이면 `팔로우 취소` 버튼으로 바뀌고, 누르면 바로 취소됩니다. 비회원이 누르면 로그인 안내 토스트.
-- 팔로워·팔로잉 수와 목록은 채널 주인만 봅니다. 내 채널 프로필 줄의 `팔로워 N`·`팔로잉 N`을 누르면 목록 모달이 열리고, 사람을 누르면 그 채널로 이동합니다. (채널 탭은 `플레이리스트`·`정보`만)
+- 팔로잉 수와 팔로워·팔로잉 목록은 채널 주인만 봅니다. 내 채널 프로필 줄의 `팔로워 N`·`팔로잉 N`을 누르면 목록 모달이 열리고, 사람을 누르면 그 채널로 이동합니다. (채널 탭은 `플레이리스트`·`정보`만)
 - 저장은 `channel_follows (follower_id, followee_id)` 한 줄. 쓰기·읽기는 API 서버(service_role)만 합니다.
 - 어뷰징 방지: 계정당 분당 30회(팔로우·취소 합산), 한 계정이 팔로우할 수 있는 채널은 2,000개까지.
 - 탈퇴하면 그 사람의 팔로우·팔로워 관계가 함께 지워집니다 (`account.service` + ON DELETE CASCADE).
@@ -45,8 +46,8 @@
 - 계정을 만드는 방법은 [production-deployment-guide.md](./production-deployment-guide.md) 4.1절.
 
 ## 6. API
-- `GET /api/channels/:handle` (로그인 불필요): `{ handle, nickname, avatarUrl, joinedAt, stats: { playlists, tracks, likes }, playlists[], viewer }`
-  - 채널 주인이 보면 `stats`에 `followers`, `following`이 더 들어갑니다
+- `GET /api/channels/:handle` (로그인 불필요): `{ handle, nickname, avatarUrl, joinedAt, stats: { playlists, tracks, likes, followers }, playlists[], viewer }`
+  - 채널 주인이 보면 `stats`에 `following`이 더 들어갑니다
   - `viewer`: 로그인 상태면 `{ following, isSelf }`, 아니면 `null`
 - `GET /api/channels/:handle/followers`, `GET /api/channels/:handle/following` (채널 주인만, 아니면 404): `{ users: [{ handle, nickname, avatarUrl }] }`
 - `PUT /api/channels/:handle/follow`, `DELETE /api/channels/:handle/follow` (로그인 필요): `{ following }`
