@@ -532,6 +532,7 @@ html.reduce-motion .channel-about-stats li {
   transition: color 0.15s ease;
 }
 
+.channel-sub-count strong,
 .channel-sub-link strong {
   color: var(--text-primary);
   font-weight: 600;

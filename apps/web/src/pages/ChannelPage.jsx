@@ -373,10 +373,10 @@ export default function ChannelPage({ handle }) {
             <h1 className="channel-name" title={data.nickname}>{data.nickname}</h1>
             <p className="channel-sub">
               <span className="channel-handle">@{data.handle}</span>
-              {/* 팔로워·팔로잉은 내 채널에서만 보인다 */}
-              {isMine && (
+              {/* 팔로워 수는 누구에게나, 팔로잉 수와 목록은 내 채널에서만 보인다 */}
+              <span aria-hidden="true">·</span>
+              {isMine ? (
                 <>
-                  <span aria-hidden="true">·</span>
                   <button type="button" className="channel-sub-link" onClick={() => setFollowList('followers')}>
                     팔로워 <strong>{(data.stats.followers || 0).toLocaleString()}</strong>
                   </button>
@@ -385,6 +385,10 @@ export default function ChannelPage({ handle }) {
                     팔로잉 <strong>{(data.stats.following || 0).toLocaleString()}</strong>
                   </button>
                 </>
+              ) : (
+                <span className="channel-sub-count">
+                  팔로워 <strong>{(data.stats.followers || 0).toLocaleString()}</strong>
+                </span>
               )}
               {/* 플레이리스트·받은 좋아요 수는 '정보' 탭에서 보여 준다 */}
             </p>
@@ -491,9 +495,7 @@ export default function ChannelPage({ handle }) {
               <li><ListMusic size={16} aria-hidden="true" /><strong>{data.stats.playlists.toLocaleString()}</strong><span>공개 플레이리스트</span></li>
               <li><Music size={16} aria-hidden="true" /><strong>{data.stats.tracks.toLocaleString()}</strong><span>담긴 곡</span></li>
               <li><Heart size={16} aria-hidden="true" /><strong>{data.stats.likes.toLocaleString()}</strong><span>받은 좋아요</span></li>
-              {isMine && (
-                <li><Users size={16} aria-hidden="true" /><strong>{(data.stats.followers || 0).toLocaleString()}</strong><span>팔로워</span></li>
-              )}
+              <li><Users size={16} aria-hidden="true" /><strong>{(data.stats.followers || 0).toLocaleString()}</strong><span>팔로워</span></li>
               {joined && (
                 <li><CalendarDays size={16} aria-hidden="true" /><strong>{joined}</strong><span>가입</span></li>
               )}

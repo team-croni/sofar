@@ -66,8 +66,18 @@ export function useChannelUsers(handle, kind, enabled = true) {
   });
 }
 
+/** 팔로우 상태를 바꾼 채널. 상태가 실제로 바뀔 때만 팔로워 수도 하나 더하거나 뺀다 */
+function withFollowing(channel, following) {
+  const change = Number(following) - Number(Boolean(channel.viewer?.following));
+  return {
+    ...channel,
+    viewer: { ...(channel.viewer || {}), following },
+    stats: { ...channel.stats, followers: Math.max(0, (channel.stats?.followers || 0) + change) },
+  };
+}
+
 /**
- * 팔로우/언팔로우. 버튼이 바로 바뀌도록 채널 캐시를 먼저 고치고, 실패하면 되돌린다.
+ * 팔로우/언팔로우. 버튼과 팔로워 수가 바로 바뀌도록 채널 캐시를 먼저 고치고, 실패하면 되돌린다.
  * 추천(팔로우한 채널의 플레이리스트를 앞쪽에)도 다음 홈 진입 때 다시 받는다.
  */
 export function useFollowChannel(handle) {
@@ -87,10 +97,7 @@ export function useFollowChannel(handle) {
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData(queryKey);
       if (previous && !previous.notFound) {
-        queryClient.setQueryData(queryKey, {
-          ...previous,
-          viewer: { ...(previous.viewer || {}), following: follow },
-        });
+        queryClient.setQueryData(queryKey, withFollowing(previous, follow));
       }
       return { previous };
     },
@@ -100,10 +107,7 @@ export function useFollowChannel(handle) {
     onSuccess: (body) => {
       const current = queryClient.getQueryData(queryKey);
       if (current && !current.notFound) {
-        queryClient.setQueryData(queryKey, {
-          ...current,
-          viewer: { ...(current.viewer || {}), following: body.following },
-        });
+        queryClient.setQueryData(queryKey, withFollowing(current, body.following));
       }
       // 내 채널의 팔로잉 수·목록이 바뀌었다
       queryClient.invalidateQueries({ queryKey: ['channel'], predicate: (q) => q.queryKey[1] !== handle });
