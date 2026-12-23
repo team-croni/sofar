@@ -48,7 +48,7 @@ export class ChannelController {
   /**
    * 공개 채널: GET /api/channels/:handle (로그인 없이 볼 수 있음)
    * 로그인 상태면 viewer: { following, isSelf }를 함께 돌려준다.
-   * 팔로워·팔로잉 수는 채널 주인에게만 보여 준다.
+   * 팔로워 수는 누구에게나, 팔로잉 수는 채널 주인에게만 보여 준다.
    */
   @Get(':handle')
   async getChannel(
@@ -61,11 +61,7 @@ export class ChannelController {
     const channel = await this.channelService.getChannel(handle, user?.id);
     const viewer = await this.channelService.getViewerState(handle, user);
     if (viewer?.isSelf) return { success: true, ...channel, viewer };
-    const {
-      followers: _followers,
-      following: _following,
-      ...stats
-    } = channel.stats;
+    const { following: _following, ...stats } = channel.stats;
     return { success: true, ...channel, stats, viewer };
   }
 
