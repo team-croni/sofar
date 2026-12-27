@@ -12,6 +12,11 @@ import { ListeningService, VerifiedUser } from '../listening/listening.service';
 import { uploadedAvatarUrl } from '../account/avatar-storage';
 import { handleFormatProblem, normalizeHandle } from '../account/handle';
 import { avatarColorIndex } from '../account/avatar-color';
+import {
+  nicknamePattern,
+  parseListenerQuery,
+  rankByNickname,
+} from './listener-search';
 
 const ANONYMOUS_AUTHOR = '익명의 리스너';
 const CACHE_TTL_MS = 60_000;
@@ -19,6 +24,10 @@ const CACHE_TTL_MS = 60_000;
 const MAX_FOLLOWING = 2000;
 /** 팔로워·팔로잉 목록 한 번에 보여 주는 수 */
 const FOLLOW_LIST_LIMIT = 100;
+/** 리스너 검색이 한 번에 돌려주는 수 */
+export const SEARCH_LIMIT = 10;
+/** 닉네임이 맞는 사람을 이만큼까지 받아 순서를 매긴다 */
+const SEARCH_CANDIDATES = 100;
 
 export interface ChannelPlaylist {
   id: string;
@@ -56,7 +65,7 @@ export interface Channel {
   playlists: ChannelPlaylist[];
 }
 
-/** 팔로워·팔로잉 목록의 한 사람 (공개 프로필 정보만) */
+/** 팔로워·팔로잉 목록과 리스너 검색의 한 사람 (공개 프로필 정보만) */
 export interface ChannelUser {
   handle: string;
   nickname: string;
@@ -75,6 +84,13 @@ type ProfileRow = {
   avatar_url?: string | null;
   preferences?: { showNicknameOnShared?: boolean } | null;
   created_at?: string | null;
+};
+
+type UserRow = {
+  id: string;
+  username?: string | null;
+  handle?: string | null;
+  avatar_url?: string | null;
 };
 
 type PlaylistRow = {
@@ -105,6 +121,10 @@ export class ChannelService {
   private readonly cache = new Map<
     string,
     { at: number; value: Channel; userId: string }
+  >();
+  private readonly searchCache = new Map<
+    string,
+    { at: number; users: ChannelUser[] }
   >();
   // 팔로우·언팔로우를 반복해 숫자를 흔들거나 알림을 남발하지 못하게 (계정당 분당 30회)
   private readonly followLimiter = new RateLimiter(30, 60_000);
@@ -220,6 +240,93 @@ export class ChannelService {
       following: await this.isFollowing(user.id, ownerId),
       isSelf: false,
     };
+  }
+
+  // ── 리스너 검색 ─────────────────────────────────────────
+
+  /**
+   * 닉네임 또는 '@핸들'로 채널을 찾는다.
+   * - 닉네임: 공개 플레이리스트에 닉네임을 표시한 사람만. 공유한 적이 없거나
+   *   '공유 플레이리스트에 닉네임 표시'를 끈 사람은 이름으로 찾아지지 않는다
+   * - '@핸들': 정확히 같을 때만, 누구나 (주소로 이미 열 수 있는 범위)
+   * - 정지된 계정은 어느 쪽으로도 나오지 않는다. 정지 여부를 확인하지 못한 계정도 이번에는 뺀다
+   */
+  async searchUsers(input: unknown): Promise<ChannelUser[]> {
+    const query = parseListenerQuery(input);
+    if (!query) return [];
+    const key =
+      query.kind === 'handle' ? `@${query.handle}` : `n:${query.nickname}`;
+    const cached = this.searchCache.get(key);
+    if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.users;
+
+    const rows =
+      query.kind === 'handle'
+        ? await this.loadSearchRows(
+            `profiles?handle=eq.${encodeURIComponent(query.handle)}&select=id,username,handle,avatar_url&limit=1`,
+          )
+        : rankByNickname(
+            await this.loadSearchRows(this.nicknameSearchPath(query.nickname)),
+            query.nickname,
+          );
+
+    const found: UserRow[] = [];
+    let complete = true;
+    // 앞에서부터 필요한 만큼만 정지 여부를 확인한다
+    for (
+      let i = 0;
+      i < rows.length && found.length < SEARCH_LIMIT;
+      i += SEARCH_LIMIT
+    ) {
+      const batch = rows.slice(i, i + SEARCH_LIMIT);
+      const banned = await Promise.all(batch.map((r) => this.loadBanned(r.id)));
+      if (banned.includes(null)) complete = false;
+      found.push(...batch.filter((_, index) => banned[index] === false));
+    }
+    const users = found
+      .slice(0, SEARCH_LIMIT)
+      .map((row) => this.toUser(row))
+      .filter((user): user is ChannelUser => user !== null);
+    if (complete) {
+      if (this.searchCache.size > 2000) this.searchCache.clear();
+      this.searchCache.set(key, { at: Date.now(), users });
+    }
+    return users;
+  }
+
+  /** 닉네임이 맞고, 채널에 보이는 플레이리스트(getChannel의 visible과 같은 기준)가 하나라도 있는 사람 */
+  private nicknameSearchPath(nickname: string): string {
+    // 한 조건(username)의 값은 그대로, or() 안의 값은 큰따옴표로 감싼다 (PostgREST 문법)
+    const params: Array<[string, string]> = [
+      [
+        'select',
+        'id,username,handle,avatar_url,playlists!inner(id,tracks!inner(id))',
+      ],
+      ['username', `imatch.${nicknamePattern(nickname)}`],
+      ['handle', 'not.is.null'],
+      [
+        'or',
+        '(preferences->>showNicknameOnShared.is.null,preferences->>showNicknameOnShared.neq.false)',
+      ],
+      ['playlists.is_public', 'eq.true'],
+      ['playlists.or', `(author.is.null,author.neq."${ANONYMOUS_AUTHOR}")`],
+      ['playlists.limit', '1'],
+      ['playlists.tracks.limit', '1'],
+      ['order', 'created_at.asc'],
+      ['limit', String(SEARCH_CANDIDATES)],
+    ];
+    return `profiles?${params.map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join('&')}`;
+  }
+
+  /** 실패를 '맞는 사람 없음'으로 보이게 하지 않는다 (앱이 다시 물을 수 있게 503) */
+  private async loadSearchRows(path: string): Promise<UserRow[]> {
+    const res = await supabaseRest<UserRow[]>(path);
+    if (!res.ok || !res.data) {
+      this.logger.warn(`[Channel] search failed: ${res.error || 'unknown'}`);
+      throw new ServiceUnavailableException(
+        '검색하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+      );
+    }
+    return res.data;
   }
 
   // ── 팔로우 ──────────────────────────────────────────────
@@ -352,29 +459,27 @@ export class ChannelService {
   /** 목록에 보여 줄 공개 프로필. 핸들이 없는 계정은 채널이 없으므로 뺀다. 순서는 ids 순서 그대로 */
   private async loadUsers(ids: string[]): Promise<ChannelUser[]> {
     if (ids.length === 0) return [];
-    const res = await supabaseRest<
-      Array<{
-        id: string;
-        username?: string | null;
-        handle?: string | null;
-        avatar_url?: string | null;
-      }>
-    >(
+    const res = await supabaseRest<UserRow[]>(
       `profiles?id=in.(${ids.map(encodeURIComponent).join(',')})&select=id,username,handle,avatar_url`,
     );
     const byId = new Map((res.data || []).map((p) => [p.id, p]));
     const users: ChannelUser[] = [];
     for (const id of ids) {
       const p = byId.get(id);
-      if (!p?.handle) continue;
-      users.push({
-        handle: p.handle,
-        nickname: p.username || '리스너',
-        avatarUrl: uploadedAvatarUrl(p.avatar_url),
-        avatarColor: avatarColorIndex(p.id),
-      });
+      const user = p && this.toUser(p);
+      if (user) users.push(user);
     }
     return users;
+  }
+
+  private toUser(row: UserRow): ChannelUser | null {
+    if (!row.handle) return null;
+    return {
+      handle: row.handle,
+      nickname: row.username || '리스너',
+      avatarUrl: uploadedAvatarUrl(row.avatar_url),
+      avatarColor: avatarColorIndex(row.id),
+    };
   }
 
   private forgetUser(userId: string) {
@@ -394,8 +499,13 @@ export class ChannelService {
     return new NotFoundException('채널을 찾을 수 없습니다.');
   }
 
-  /** 정지된 계정의 채널은 없는 것처럼 다룬다 */
+  /** 정지된 계정의 채널은 없는 것처럼 다룬다. 확인하지 못했으면 채널은 열어 준다 */
   private async isBanned(userId: string): Promise<boolean> {
+    return (await this.loadBanned(userId)) === true;
+  }
+
+  /** 정지된 계정인지. 확인하지 못했으면 null */
+  private async loadBanned(userId: string): Promise<boolean | null> {
     const url = process.env.SUPABASE_URL || '';
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
     try {
@@ -403,7 +513,7 @@ export class ChannelService {
         `${url}/auth/v1/admin/users/${encodeURIComponent(userId)}`,
         { headers: { apikey: key, Authorization: `Bearer ${key}` } },
       );
-      if (!res.ok) return false;
+      if (!res.ok) return null;
       const user = (await res.json()) as {
         banned_until?: string | null;
         user_metadata?: { is_banned?: boolean };
@@ -417,7 +527,7 @@ export class ChannelService {
       );
     } catch (e: any) {
       this.logger.warn(`[Channel] ban check skipped: ${e?.message || e}`);
-      return false;
+      return null;
     }
   }
 

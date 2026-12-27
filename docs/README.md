@@ -7,7 +7,7 @@
 | [admin-dashboard-spec.md](./admin-dashboard-spec.md) | 2026-12-22 | 플레이리스트 관리를 공유 플레이리스트·검토 대기·장르 차트 세 탭으로 정리(테마·추천 분류, 노출 기간 제거), 대시보드 지표 변경 | v1.9.0 |
 | [design-system.md](./design-system.md) | 2026-12-01 | 공통 컴포넌트 위치(`@sofar/ui`), `KpiCard`·`SectionCard`, 한글 줄바꿈·관리 화면 배치·상태 색 규칙, `--warning`과 `*-rgb` 토큰, 포커스는 `--border-active` | v1.2.0 |
 | [supabase_curation_feed.sql](./supabase_curation_feed.sql) | 2026-12-22 | 외부 큐레이션 피드: 만들기 요청·자동 발행 설정·태그 목록. 받은 플레이리스트는 playlists에 저장 | v1.5.0 |
-| [channel-spec.md](./channel-spec.md) | 2026-12-22 | sofar 공식 채널(/@sofar) | v1.2.0 |
+| [channel-spec.md](./channel-spec.md) | 2026-12-27 | 리스너 검색 API | v1.3.0 |
 | [supabase_profile_handles.sql](./supabase_profile_handles.sql) | 2026-11-24 | 핸들(@아이디) 컬럼·규칙·자동 생성·30일 변경 제한, 브라우저 직접 변경 차단, 표시 이름 정리·사칭 방지, 관리자 핸들 초기화 | v1.1.0 |
 | [supabase_profile_demographics.sql](./supabase_profile_demographics.sql) | 2026-11-24 | 출생 연도·성별(선택) 별도 테이블, API만 접근, profiles의 미사용 컬럼 제거 | v1.0.0 |
 | [recommendation-spec.md](./recommendation-spec.md) | 2026-12-23 | 추천 탭에서 sofar와 리스너 플레이리스트를 똑같이 다룸, 최대 50개, 관리자 노출 기간 제거 | v1.8.1 |

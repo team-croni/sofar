@@ -1,7 +1,7 @@
 # 채널(공개 프로필) 명세서
 
-- **Date**: 2026-12-22
-- **Version**: v1.2.0 (2026-12-22 sofar 공식 채널)
+- **Date**: 2026-12-27
+- **Version**: v1.3.0 (2026-12-27 리스너 검색 API)
 - **관련 코드**: `apps/api/src/channel/`, `apps/web/src/pages/ChannelPage.jsx`, `apps/web/src/hooks/useChannel.js`, `apps/web/src/components/home/PlaylistAuthor.jsx`
 - **관련 스키마**: [supabase_profile_handles.sql](./supabase_profile_handles.sql) (핸들), [supabase_channel_follows.sql](./supabase_channel_follows.sql) (팔로우)
 
@@ -45,7 +45,21 @@
 - `sofar`로 시작하는 핸들은 예약어라 일반 사용자가 가질 수 없습니다. 화면은 `authorHandle === 'sofar'`이면 로고를 아바타로 씁니다.
 - 계정을 만드는 방법은 [production-deployment-guide.md](./production-deployment-guide.md) 4.1절.
 
-## 6. API
+## 6. 리스너 검색
+- 검색어가 `@`로 시작하면 핸들, 아니면 닉네임으로 찾습니다 (`channel/listener-search.ts`).
+
+| 찾는 말 | 나오는 사람 |
+| :--- | :--- |
+| 닉네임 | 채널에 보이는 플레이리스트(공개, 익명 아님, 곡 있음)가 **하나 이상** 있는 사람만 |
+| `@핸들` | 핸들이 **정확히 같은** 채널 하나. 공유한 적이 없어도 나옵니다 (주소로 이미 열 수 있는 범위) |
+
+- '공유 플레이리스트에 닉네임 표시'를 끈 사람은 닉네임으로 나오지 않습니다. 정지된 계정은 어느 쪽으로도 나오지 않고, 정지 여부를 확인하지 못한 계정도 그 검색에서는 뺍니다.
+- 닉네임은 띄어쓰기·대소문자를 가리지 않습니다. 한글은 가운데도 맞고, 영어·숫자는 낱말 첫머리에서만 맞습니다(IU가 Genius에 걸리지 않게). 2~20자만 찾습니다.
+- 순서: 똑같은 닉네임 → 앞부분이 같은 것 → 가운데에 든 것, 같으면 먼저 가입한 사람. 10명까지.
+- 닉네임이 맞는 사람이 100명을 넘으면 먼저 가입한 100명 안에서만 순서를 매깁니다. 사용자가 늘면 DB 함수로 옮겨야 합니다.
+
+## 7. API
+- `GET /api/channels/search?q=` (로그인 불필요): `{ users: [{ handle, nickname, avatarUrl, avatarColor }] }`. 맞는 사람이 없으면 빈 목록, DB 오류는 503. 같은 검색은 60초 기억하고, IP당 분당 120회까지(채널 열기와 따로 셉니다)
 - `GET /api/channels/:handle` (로그인 불필요): `{ handle, nickname, avatarUrl, joinedAt, stats: { playlists, tracks, likes, followers }, playlists[], viewer }`
   - 채널 주인이 보면 `stats`에 `following`이 더 들어갑니다
   - `viewer`: 로그인 상태면 `{ following, isSelf }`, 아니면 `null`
@@ -55,10 +69,11 @@
 - 서버 캐시 60초, IP당 분당 120회 제한 (핸들 수집 방지)
 - 없는 핸들·예약어·정지 계정은 404
 
-## 7. 채널로 가는 길
+## 8. 채널로 가는 길
 - 플레이리스트 카드의 작성자(아바타·이름)를 누르면 그 사람의 채널로 이동합니다 (카드 재생·열기와 분리).
 - 내 정보의 '내 채널' 버튼
 
-## 8. 다음 단계
+## 9. 다음 단계
+- 리스너 검색을 웹 검색 화면에 붙이기 (모바일 앱에는 붙였음)
 - 플레이리스트 작성자를 `playlists.author` 문자열이 아니라 프로필(닉네임·핸들)에서 읽도록 바꾸기
 - 팔로우한 채널의 새 플레이리스트 피드·알림, 채널 소개 글, 대표 플레이리스트 고정
