@@ -4,10 +4,48 @@
  * - 곡 제목/아티스트 정제 및 유사도 계산
  * - 후보 적합도 점수화 / 정렬
  * 자동 매칭(useLyrics)과 수동 검색(LyricsSearchModal)이 동일한 로직을 사용합니다.
+ *
+ * 영어·일본어·로마자 가사가 원곡 대신 뽑히던 문제 (예: aespa "Whiplash (English Version)", 태연 "만찬가" 일본어판):
+ * - 버전 감점: 후보와 원곡 제목의 언어·편곡 버전 표시(English Version, Remix 등)가 다르면 감점한다.
+ *   getCleanTitle이 "(… Version)" 괄호를 지워 원곡과 점수가 같아지기 때문이다.
+ * - 한글 가사 우선(자동 매칭만): 1등과 점수가 비슷한(0.1 이내) 후보 중 한글 가사가 있으면 그것을 고른다.
+ *   원래 영어 곡이거나, 제목만 같은 다른 가수의 한국 곡밖에 없으면 그대로 1등을 쓴다.
+ * (sofar-mobile src/lyrics/lyricsSearch.ts와 같은 규칙)
  */
 
 const LRCLIB_BASE = 'https://lrclib.net/api';
 const HANGUL_RE = /[ㄱ-ㅎㅏ-ㅣ가-힣]/;
+
+// 언어·편곡이 다른 버전 표시. 후보와 원곡 제목에서 다르면 다른 버전으로 보고 감점한다
+const VERSION_TAG_RE = /\b(english|eng|japanese|jpn?|chinese|inst|instrumental|remix|sped\s*up|slowed|nightcore|romani[sz]ed|romanization|translation|translated|8d)\b|번역|영어|일본어|중국어|리믹스/gi;
+const VERSION_MISMATCH_PENALTY = 0.3;
+// 한글 가사 우선은 1등과 점수 차이가 이 안인 후보에서만 (같은 곡의 원어·번역·로마자 가사는 점수가 거의 같다)
+const HANGUL_PREFERENCE_MARGIN = 0.1;
+
+function versionTags(title) {
+  return new Set((title.match(VERSION_TAG_RE) ?? []).map((tag) => tag.toLowerCase().replace(/\s+/g, '')));
+}
+
+/** 후보와 원곡의 버전 표시가 다른지 (한쪽에만 English Version·Remix 등이 있으면 다른 버전) */
+function isOtherVersion(candTitle, targetTitle) {
+  const target = versionTags(targetTitle || '');
+  const cand = versionTags(candTitle || '');
+  if (target.size !== cand.size) return true;
+  for (const tag of cand) if (!target.has(tag)) return true;
+  return false;
+}
+
+/**
+ * 1등과 점수가 비슷한 후보 중 한글 가사가 있으면 그것을 맨 앞으로. 없으면 그대로 둔다.
+ * 원곡 제목에 버전 표시가 있으면(예: "(English Version)") 그 버전을 찾는 것이므로 점수 순서를 그대로 쓴다
+ */
+function preferHangul(ranked, targetTitle) {
+  if (versionTags(targetTitle || '').size > 0 || ranked.length === 0) return ranked;
+  const close = ranked.filter((r) => r.score >= ranked[0].score - HANGUL_PREFERENCE_MARGIN);
+  const hangul = close.find((r) => HANGUL_RE.test(getCandidateLyrics(r.cand)));
+  if (!hangul || hangul === ranked[0]) return ranked;
+  return [hangul, ...ranked.filter((r) => r !== hangul)];
+}
 
 /** 자동 매칭 채택 기준 */
 export const MATCH_THRESHOLD = 0.6;
@@ -166,10 +204,14 @@ export function scoreLyricCandidate(cand, target) {
 
   let score = hasTargetArtist ? titleScore * 0.65 + artistScore * 0.35 : titleScore;
 
-  // 4. 싱크 가사 보너스
+  // 4. 다른 버전(영어 버전·리믹스 등, 또는 원곡이 그런 버전인데 후보는 원곡)이면 감점.
+  //    정제한 제목은 버전 괄호가 지워져 같아 보이므로 원래 제목으로 본다
+  if (isOtherVersion(cand.trackName || cand.name || '', target.title)) score -= VERSION_MISMATCH_PENALTY;
+
+  // 5. 싱크 가사 보너스
   if (cand.syncedLyrics) score += 0.1;
 
-  // 5. 곡 길이 비교 (원곡 길이를 알 때만)
+  // 6. 곡 길이 비교 (원곡 길이를 알 때만)
   const targetDur = Number(target.duration) || 0;
   const candDur = Number(cand.duration) || 0;
   if (targetDur > 0 && candDur > 0) {
@@ -326,7 +368,7 @@ export async function findBestLyrics(track, { signal, fresh = false } = {}) {
   }
 
   if (ranked.length === 0) return null;
-  const best = ranked[0];
+  const best = preferHangul(ranked, track.title)[0];
   const isExact = best.score >= EXACT_MATCH_THRESHOLD && Boolean(best.cand.syncedLyrics);
   return { lyrics: getCandidateLyrics(best.cand), isFallback: !isExact, score: best.score };
 }

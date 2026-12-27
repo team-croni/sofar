@@ -40,20 +40,32 @@ function setClientLyricCache(title, artist, data) {
 // ─────────────────────────────────────────────
 // Supabase 공용 가사 캐시 (lyric_caches)
 // raw_lrc 앞에 [artwork:..], [is_fallback:true] 메타 줄을 붙여 저장한다.
+//
+// 같은 곡(title, artist)의 행이 여러 개일 수 있다: 테이블에 고유 키가 없고, 저장할 때의 '지우고 넣기'에서
+// 지우기가 권한(RLS)에 막혀 넣기만 되기 때문이다. 그래서 늘 가장 최근 행을 쓴다.
+// (전에는 maybeSingle()로 읽어 행이 2개 이상이면 오류 → 캐시가 없는 것으로 보고 다시 찾아 또 한 행을 넣었다)
 // ─────────────────────────────────────────────
+
+/** 같은 곡의 가장 최근 캐시 행 (raw_lrc). 없으면 null */
+async function readLatestLyricCache(title, artist) {
+  const { data, error } = await supabase
+    .from('lyric_caches')
+    .select('raw_lrc')
+    .eq('artist', artist)
+    .eq('title', title)
+    .order('created_at', { ascending: false })
+    .limit(1);
+  if (error) throw error;
+  return data?.[0]?.raw_lrc || null;
+}
 
 async function readServerCache(title, artist) {
   if (!supabase) return null;
   try {
-    const { data, error } = await supabase
-      .from('lyric_caches')
-      .select('raw_lrc')
-      .eq('artist', artist)
-      .eq('title', title)
-      .maybeSingle();
-    if (error || !data?.raw_lrc) return null;
+    const raw = await readLatestLyricCache(title, artist);
+    if (!raw) return null;
 
-    let lrc = data.raw_lrc;
+    let lrc = raw;
     let isFallback = false;
     let artwork = null;
     // 메타 줄 순서와 상관없이 앞에서부터 벗겨낸다
@@ -85,6 +97,9 @@ async function writeServerCache(title, artist, lyrics, isFallback, artwork) {
   if (isFallback) raw = `[is_fallback:true]\n${raw}`;
   if (artwork) raw = `[artwork:${artwork}]\n${raw}`;
   try {
+    // 가장 최근 행이 이미 같은 내용이면 넣지 않는다 (같은 곡이 쌓이지 않게)
+    if ((await readLatestLyricCache(title, artist)) === raw) return;
+    // 지울 수 있으면 예전 행을 지운다(권한이 없으면 아무것도 지워지지 않는다). 새 행은 가장 최근이라 읽을 때 이것이 쓰인다
     await supabase.from('lyric_caches').delete().eq('artist', artist).eq('title', title);
     await supabase.from('lyric_caches').insert({ artist, title, raw_lrc: raw });
   } catch (err) {
