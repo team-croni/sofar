@@ -400,15 +400,18 @@ export const thumbnailCache = {
       try {
         const { supabase } = await import('../contexts/AuthContext');
         if (supabase) {
+          // 같은 곡 행이 여러 개일 수 있어 가장 최근 행을 본다 (maybeSingle은 행이 2개 이상이면 오류)
           const { data, error } = await supabase
             .from('lyric_caches')
             .select('raw_lrc')
             .eq('artist', artist?.trim() || '')
             .eq('title', title.trim())
-            .maybeSingle();
+            .order('created_at', { ascending: false })
+            .limit(1);
 
-          const artworkMatch = !error && data?.raw_lrc
-            ? data.raw_lrc.match(/^\[artwork:(https?:\/\/[^\]]+)\]/)
+          const rawLrc = !error ? data?.[0]?.raw_lrc : null;
+          const artworkMatch = rawLrc
+            ? rawLrc.match(/^\[artwork:(https?:\/\/[^\]]+)\]/)
             : null;
           if (artworkMatch?.[1]) {
             this.set(artist, title, artworkMatch[1]);
